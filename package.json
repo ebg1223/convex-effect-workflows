@@ -1,6 +1,6 @@
 {
   "name": "convex-effect-workflows",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Effect-native Convex workflow engine with durable observability",
   "keywords": [
     "convex",
