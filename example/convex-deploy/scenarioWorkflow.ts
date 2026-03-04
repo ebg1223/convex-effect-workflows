@@ -43,6 +43,14 @@ const ForcedFailureWorkflow = Workflow.make({
   idempotencyKey: (payload) => `fail:${payload.id}`,
 });
 
+const RetryExhaustedWorkflow = Workflow.make({
+  name: "retryExhaustedScenario",
+  payload: Schema.Struct({ id: Schema.String }),
+  success: Schema.Struct({ status: Schema.String }),
+  error: Schema.String,
+  idempotencyKey: (payload) => `retryExhausted:${payload.id}`,
+});
+
 const flakyRetryActivity = Activity.make({
   name: "scenarioFlakyRetryActivity",
   success: Schema.Struct({ attempt: Schema.Number }),
@@ -101,6 +109,13 @@ const executeForcedFailure = (_payload: { id: string }) =>
     return { status: "unexpected" };
   });
 
+const executeRetryExhausted = (_payload: { id: string }) =>
+  Effect.gen(function*() {
+    // This always fails, even after retries, to validate retry-exhaustion behavior.
+    yield* alwaysFailActivity.pipe(Activity.retry({ times: 2 }));
+    return { status: "unexpected" };
+  });
+
 export const retryThenSuccessRunner = defineWorkflowRunner(
   components.effectWorkflows,
   RetryThenSuccessWorkflow,
@@ -123,6 +138,15 @@ export const forcedFailureRunner = defineWorkflowRunner(
   components.effectWorkflows,
   ForcedFailureWorkflow,
   executeForcedFailure,
+  {
+    activityWorker: "scenarioWorkflow:activityWorker",
+  },
+);
+
+export const retryExhaustedRunner = defineWorkflowRunner(
+  components.effectWorkflows,
+  RetryExhaustedWorkflow,
+  executeRetryExhausted,
   {
     activityWorker: "scenarioWorkflow:activityWorker",
   },
@@ -195,6 +219,27 @@ export const startForcedFailure = mutation({
   },
 });
 
+export const startRetryExhausted = mutation({
+  args: { id: v.string() },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    const executionId = await Effect.runPromise(
+      RetryExhaustedWorkflow.executionId({ id: args.id }),
+    );
+    const runnerHandle = await functionHandleForRunner(
+      "scenarioWorkflow:retryExhaustedRunner",
+    );
+
+    const engine = new ConvexWorkflowEngine(components.effectWorkflows);
+    return await engine.start(ctx, {
+      workflowName: RetryExhaustedWorkflow.name,
+      executionId,
+      payload: { id: args.id },
+      runner: runnerHandle,
+    });
+  },
+});
+
 export const getScenarioExecution = query({
   args: { executionId: v.string() },
   returns: v.any(),
@@ -235,6 +280,18 @@ export const listForcedFailureExecutions = query({
     const engine = new ConvexWorkflowEngine(components.effectWorkflows);
     return await engine.listExecutions(ctx, {
       workflowName: ForcedFailureWorkflow.name,
+      limit: args.limit,
+    });
+  },
+});
+
+export const listRetryExhaustedExecutions = query({
+  args: { limit: v.optional(v.number()) },
+  returns: v.any(),
+  handler: async (ctx, args) => {
+    const engine = new ConvexWorkflowEngine(components.effectWorkflows);
+    return await engine.listExecutions(ctx, {
+      workflowName: RetryExhaustedWorkflow.name,
       limit: args.limit,
     });
   },

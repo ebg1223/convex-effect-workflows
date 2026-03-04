@@ -12,7 +12,8 @@ In addition to `orderWorkflow`, this directory includes `scenarioWorkflow` with
 stress-oriented flows:
 
 - `startRetryThenSuccess` → activity fails first attempt, then succeeds via retry
-- `startForcedFailure` → deterministic failure path
+- `startRetryExhausted` → activity fails even after retries (retry exhaustion)
+- `startForcedFailure` → deterministic immediate failure path
 - `startSleepThenSuccess` → delayed activity path (sleep), then completion
 
 ### Manual commands
@@ -20,6 +21,9 @@ stress-oriented flows:
 ```bash
 # Retry scenario (expected completed)
 npx convex run scenarioWorkflow:startRetryThenSuccess '{"id":"retry_manual_1"}'
+
+# Retry-exhaustion scenario (expected failed)
+npx convex run scenarioWorkflow:startRetryExhausted '{"id":"retry_exhaust_manual_1"}'
 
 # Forced failure scenario (expected failed)
 npx convex run scenarioWorkflow:startForcedFailure '{"id":"fail_manual_1"}'
