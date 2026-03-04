@@ -1,5 +1,5 @@
 {
-  "name": "@convex-dev/effect-workflows",
+  "name": "convexfectflows",
   "version": "0.0.1",
   "description": "Effect-native Convex workflow engine with durable observability",
   "keywords": [

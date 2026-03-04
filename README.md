@@ -1,4 +1,4 @@
-# @convex-dev/effect-workflows
+# convexfectflows
 
 Effect-native durable workflows for Convex with first-class observability tables.
 
@@ -38,7 +38,7 @@ import {
   defineActivityWorker,
   registerActivity,
   functionHandleForRunner,
-} from "@convex-dev/effect-workflows";
+} from "convexfectflows";
 
 const ProcessOrder = Workflow.make({
   name: "processOrder",
@@ -89,7 +89,8 @@ export const startOrder = mutation({
 A host app scaffold lives at `example/convex/`.
 
 This is the deployment model for standalone components: the host app mounts
-`@convex-dev/effect-workflows/convex.config` and provides the deployment/runtime.
+`convexfectflows/convex.config` when published, or `../../src/component/convex.config.js`
+for local repo testing.
 
 ## Development
 

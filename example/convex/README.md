@@ -1,6 +1,9 @@
-# Example host app for `@convex-dev/effect-workflows`
+# Example host app for `convexfectflows`
 
 This folder is a minimal Convex app that mounts the standalone component.
+
+For local repo testing, `convex.config.ts` imports `../../src/component/convex.config.js`
+instead of a published package name.
 
 ## What it demonstrates
 

@@ -11,11 +11,11 @@ export type ConvexWorkflowActionCtx = Pick<
   "runMutation" | "runQuery" | "runAction"
 >;
 
-export class ConvexCtx extends Context.Tag("@convex-dev/effect-workflows/ConvexCtx")<
+export class ConvexCtx extends Context.Tag("convexfectflows/ConvexCtx")<
   ConvexCtx,
   ConvexWorkflowCtx
 >() {}
 
 export class ConvexActionCtx extends Context.Tag(
-  "@convex-dev/effect-workflows/ConvexActionCtx",
+  "convexfectflows/ConvexActionCtx",
 )<ConvexActionCtx, ConvexWorkflowActionCtx>() {}

@@ -1,5 +1,5 @@
 import { defineApp } from "convex/server";
-import effectWorkflows from "@convex-dev/effect-workflows/convex.config";
+import effectWorkflows from "../../src/component/convex.config.js";
 
 const app = defineApp();
 app.use(effectWorkflows);
