@@ -12,6 +12,7 @@ import {
   DEFAULT_RETENTION_DAYS,
 } from "../shared/constants.js";
 import { vLogLevel } from "../shared/validators.js";
+import type { LogLevel } from "../shared/validators.js";
 import type { Doc } from "./_generated/dataModel.js";
 
 type ConfigDoc = Doc<"config">;
@@ -21,7 +22,7 @@ type ResolvedConfig = {
   maxLogDataBytes: number;
   maxSpanAttrBytes: number;
   retentionDays: number;
-  defaultLogLevel: "debug" | "info" | "warn" | "error";
+  defaultLogLevel: LogLevel;
 };
 
 const DEFAULT_CONFIG: ResolvedConfig = {

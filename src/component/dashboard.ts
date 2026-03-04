@@ -11,10 +11,12 @@ import {
   vExecutionStatus,
   vLogLevel,
   vLogSource,
+  vSortOrder,
   vSpanKind,
   vSpanStatus,
   vStepState,
 } from "../shared/validators.js";
+import type { ExecutionStatus, SortOrder } from "../shared/validators.js";
 
 const DEFAULT_SCAN_MULTIPLIER = 8;
 const MAX_SCAN_ROWS = 2000;
@@ -36,7 +38,7 @@ function applyExecutionCursor(
   args: {
     cursorStartedAt?: number;
     cursorExecutionId?: string;
-    order: "asc" | "desc";
+    order: SortOrder;
   },
 ) {
   if (args.cursorStartedAt === undefined) {
@@ -70,17 +72,11 @@ async function executionWindow(
   ctx: QueryCtx,
   args: {
     workflowName?: string;
-    status?:
-      | "pending"
-      | "running"
-      | "suspended"
-      | "completed"
-      | "failed"
-      | "interrupted";
+    status?: ExecutionStatus;
     tenantId?: string;
     startedAfter?: number;
     startedBefore?: number;
-    order: "asc" | "desc";
+    order: SortOrder;
     scanLimit: number;
   },
 ) {
@@ -239,7 +235,7 @@ export const listExecutions = query({
     limit: v.optional(v.number()),
     cursorStartedAt: v.optional(v.number()),
     cursorExecutionId: v.optional(v.string()),
-    order: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
+    order: v.optional(vSortOrder),
   },
   returns: v.any(),
   handler: async (ctx, args) => {
@@ -445,7 +441,7 @@ export const listExecutionLogs = query({
     limit: v.optional(v.number()),
     afterTimestamp: v.optional(v.number()),
     afterLogId: v.optional(v.string()),
-    order: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
+    order: v.optional(vSortOrder),
   },
   returns: v.any(),
   handler: async (ctx, args) => {

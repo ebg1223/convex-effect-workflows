@@ -1,9 +1,6 @@
-import {
-  makeFunctionReference,
-  type FunctionReference,
-} from "convex/server";
 import { v } from "convex/values";
 import { mutation } from "./_generated/server.js";
+import { scheduleDeferredDone } from "./boundaries.js";
 
 /**
  * Schedule a durable deferred completion wake-up.
@@ -20,10 +17,7 @@ export const scheduleDeferredWake = mutation({
   returns: v.id("_scheduled_functions"),
   handler: async (ctx, args) => {
     const delayMs = Math.max(0, args.delayMs);
-    const deferredDoneRef = makeFunctionReference(
-      "deferreds:deferredDone",
-    ) as FunctionReference<"mutation", "public">;
-    return await ctx.scheduler.runAfter(delayMs, deferredDoneRef, {
+    return await scheduleDeferredDone(ctx.scheduler, delayMs, {
       executionId: args.executionId,
       deferredName: args.deferredName,
       exit: args.exit ?? null,

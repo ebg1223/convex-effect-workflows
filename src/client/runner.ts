@@ -1,22 +1,47 @@
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Workflow from "@effect/workflow/Workflow";
 import {
   makeUnsafe as makeUnsafeWorkflowEngine,
   WorkflowEngine,
+  type WorkflowInstance,
 } from "@effect/workflow/WorkflowEngine";
-import { createFunctionHandle, internalMutationGeneric } from "convex/server";
+import { createFunctionHandle, internalMutationGeneric, type FunctionReference } from "convex/server";
 import { v } from "convex/values";
 import { Workpool, type WorkpoolOptions } from "@convex-dev/workpool";
 import type { ComponentApi } from "../component/_generated/component.js";
 import { provideConvexCtx } from "./runtime.js";
-import { makeConvexEncoded } from "./encoded.js";
+import type { ConvexWorkflowCtx } from "./ConvexCtx.js";
+import {
+  makeConvexEncoded,
+  type ActivityEnqueueArgs,
+  type RunnerEnqueueArgs,
+} from "./encoded.js";
 import { registerWorkflow } from "./registry.js";
 import type { RunnerArgs, RunnerHandle } from "./ConvexWorkflowEngine.js";
+import type { ActivityWorkerReference } from "./activityWorker.js";
+import { scheduleRunnerFanIn } from "./boundaries.js";
 
 export type RunnerMutationArgs = RunnerArgs;
 
+type MutationReference =
+  | FunctionReference<"mutation", "public">
+  | FunctionReference<"mutation", "internal">;
+
+type ActionReference =
+  | FunctionReference<"action", "public">
+  | FunctionReference<"action", "internal">;
+
+function asMutationReference(reference: unknown): MutationReference {
+  return reference as MutationReference;
+}
+
+function asActionReference(reference: ActivityWorkerReference): ActionReference {
+  return reference as unknown as ActionReference;
+}
+
 export type RunnerOptions = {
-  activityWorker: any;
+  activityWorker: ActivityWorkerReference;
   workpoolOptions?: WorkpoolOptions;
 };
 
@@ -30,10 +55,13 @@ export type RunnerOptions = {
 export function defineWorkflowRunner(
   component: ComponentApi,
   workflow: Workflow.Any,
-  execute: (payload: object, executionId: string) => Effect.Effect<any, any, any>,
+  execute: (
+    payload: object,
+    executionId: string,
+  ) => Effect.Effect<unknown, unknown, WorkflowInstance | WorkflowEngine>,
   options: RunnerOptions,
 ) {
-  registerWorkflow(workflow, execute as any);
+  registerWorkflow(workflow, execute);
 
   return internalMutationGeneric({
     args: {
@@ -42,20 +70,26 @@ export function defineWorkflowRunner(
     },
     handler: async (ctx, args: RunnerMutationArgs) => {
       const hooks = {
-        enqueueRunner: async (convexCtx: any, hookArgs: any) => {
-          await convexCtx.scheduler.runAfter(0, component.runner.run as any, {
+        enqueueRunner: async (
+          convexCtx: ConvexWorkflowCtx,
+          hookArgs: RunnerEnqueueArgs,
+        ) => {
+          await scheduleRunnerFanIn(convexCtx.scheduler, component, {
             executionId: hookArgs.executionId,
             generation: hookArgs.generation,
           });
         },
-        enqueueActivity: async (convexCtx: any, hookArgs: any) => {
+        enqueueActivity: async (
+          convexCtx: ConvexWorkflowCtx,
+          hookArgs: ActivityEnqueueArgs,
+        ) => {
           const workpool = new Workpool(
             component.workpool,
             options.workpoolOptions ?? {},
           );
           const workId = await workpool.enqueueAction(
             convexCtx,
-            options.activityWorker,
+            asActionReference(options.activityWorker),
             {
               workflowName: workflow.name,
               activityName: hookArgs.activity.name,
@@ -64,7 +98,9 @@ export function defineWorkflowRunner(
             },
             {
               retry: false,
-              onComplete: component.onComplete.handleActivityCompletion as any,
+              onComplete: asMutationReference(
+                component.onComplete.handleActivityCompletion,
+              ),
               context: {
                 executionId: hookArgs.executionId,
                 stepNumber: hookArgs.stepNumber,
@@ -81,8 +117,8 @@ export function defineWorkflowRunner(
       const engine = makeUnsafeWorkflowEngine(encoded);
 
       const program = Effect.gen(function*() {
-        yield* encoded.register(workflow as any, execute as any);
-        return yield* encoded.execute(workflow as any, {
+        yield* encoded.register(workflow, execute);
+        return yield* encoded.execute(workflow, {
           executionId: args.executionId,
           payload: {},
           discard: false,
@@ -92,23 +128,25 @@ export function defineWorkflowRunner(
 
       const exit = await Effect.runPromiseExit(
         provideConvexCtx(
-          Effect.provideService(program as any, WorkflowEngine, engine),
-          ctx as any,
-        ) as any,
+          Effect.provideService(program, WorkflowEngine, engine),
+          ctx,
+        ) as Effect.Effect<unknown, never, never>,
       );
 
-      if (exit._tag === "Failure") {
-        await ctx.runMutation(component.executions.completeExecution as any, {
+      if (Exit.isFailure(exit)) {
+        await ctx.runMutation(asMutationReference(component.executions.completeExecution), {
           executionId: args.executionId,
           generation: args.generation,
           kind: "failure",
-          error: `Runner failure: ${String((exit as any).cause)}`,
+          error: `Runner failure: ${String(exit.cause)}`,
         });
       }
     },
   });
 }
 
-export async function functionHandleForRunner(runner: any): Promise<RunnerHandle> {
-  return (await createFunctionHandle(runner as any)) as RunnerHandle;
+export async function functionHandleForRunner(
+  runner: MutationReference,
+): Promise<RunnerHandle> {
+  return (await createFunctionHandle(runner)) as RunnerHandle;
 }

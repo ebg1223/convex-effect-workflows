@@ -27,6 +27,12 @@ export {
   layerConvexWorkflowEngine,
 } from "./runtime.js";
 
+export {
+  serializeRunnerHandle,
+  scheduleRunnerFanIn,
+  scheduleDeferredCompletion,
+} from "./boundaries.js";
+
 export { registerActivity, registerWorkflow, getActivity, getWorkflow } from "./registry.js";
 export {
   defineActivityWorker,

@@ -1,11 +1,12 @@
 import type * as Activity from "@effect/workflow/Activity";
 import type * as Workflow from "@effect/workflow/Workflow";
 import type * as Effect from "effect/Effect";
+import type { WorkflowEngine, WorkflowInstance } from "@effect/workflow/WorkflowEngine";
 
 export type WorkflowExecute = (
   payload: object,
   executionId: string,
-) => Effect.Effect<unknown, unknown, any>;
+) => Effect.Effect<unknown, unknown, WorkflowInstance | WorkflowEngine>;
 
 const workflows = new Map<string, { workflow: Workflow.Any; execute: WorkflowExecute }>();
 const activities = new Map<string, Activity.Any>();

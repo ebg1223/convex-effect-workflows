@@ -11,10 +11,21 @@ import {
   WorkflowInstance,
 } from "@effect/workflow/WorkflowEngine";
 import type { ComponentApi } from "../component/_generated/component.js";
+import type { Doc } from "../component/_generated/dataModel.js";
 import { ConvexCtx, type ConvexWorkflowCtx } from "./ConvexCtx.js";
+import { scheduleDeferredCompletion } from "./boundaries.js";
+
+type ExecutionDoc = Doc<"executions">;
+type JournalStepDoc = Doc<"journalSteps">;
+type PayloadDoc = Doc<"payloads">;
+
+type ReplayStep = Pick<
+  JournalStepDoc,
+  "stepNumber" | "state" | "signature" | "runResult"
+>;
 
 type ReplayState = {
-  steps: Array<any>;
+  steps: Array<ReplayStep>;
   cursor: number;
 };
 
@@ -43,11 +54,48 @@ export type ConvexEncodedHooks = {
   ) => Promise<string>;
 };
 
+type EncodedExecuteOptions = {
+  executionId: string;
+  payload: unknown;
+  discard: boolean;
+  parent?: {
+    executionId: string;
+  };
+};
+
+type EncodedDeferredDoneOptions = {
+  executionId: string;
+  deferredName: string;
+  exit: unknown;
+};
+
+type EncodedScheduleClockOptions = {
+  executionId: string;
+  clock: {
+    duration: Duration.DurationInput;
+    deferred: {
+      name: string;
+    };
+  };
+};
+
 function signaturesMatch(a: unknown, b: unknown) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function toStepResult(step: any): Workflow.Result<unknown, unknown> {
+function asExecuteOptions(options: unknown): EncodedExecuteOptions {
+  return options as EncodedExecuteOptions;
+}
+
+function asDeferredDoneOptions(options: unknown): EncodedDeferredDoneOptions {
+  return options as EncodedDeferredDoneOptions;
+}
+
+function asScheduleClockOptions(options: unknown): EncodedScheduleClockOptions {
+  return options as EncodedScheduleClockOptions;
+}
+
+function toStepResult(step: ReplayStep): Workflow.Result<unknown, unknown> {
   const runResult = step?.runResult;
   if (!runResult) {
     return new Workflow.Suspended({});
@@ -61,7 +109,9 @@ function toStepResult(step: any): Workflow.Result<unknown, unknown> {
   return new Workflow.Complete({ exit: Exit.fail("canceled") });
 }
 
-function toExecutionTerminal(execution: any): Workflow.Result<unknown, unknown> | undefined {
+function toExecutionTerminal(
+  execution: ExecutionDoc | null | undefined,
+): Workflow.Result<unknown, unknown> | undefined {
   if (!execution) return undefined;
   if (execution.status === "completed") {
     return new Workflow.Complete({ exit: Exit.succeed(execution.resultPreview) });
@@ -74,8 +124,37 @@ function toExecutionTerminal(execution: any): Workflow.Result<unknown, unknown> 
   return undefined;
 }
 
-function readExecution(ctx: ConvexWorkflowCtx, component: ComponentApi, executionId: string) {
-  return ctx.runQuery(component.executions.getExecution, { executionId });
+function readExecution(
+  ctx: ConvexWorkflowCtx,
+  component: ComponentApi,
+  executionId: string,
+): Promise<ExecutionDoc | null> {
+  return ctx.runQuery(component.executions.getExecution, { executionId }) as Promise<
+    ExecutionDoc | null
+  >;
+}
+
+function readJournalSteps(
+  ctx: ConvexWorkflowCtx,
+  component: ComponentApi,
+  executionId: string,
+): Promise<Array<ReplayStep>> {
+  return ctx.runQuery(component.journalSteps.loadJournalForExecution, {
+    executionId,
+  }) as Promise<Array<ReplayStep>>;
+}
+
+function readPayload(
+  ctx: ConvexWorkflowCtx,
+  component: ComponentApi,
+  payloadId: PayloadDoc["_id"],
+): Promise<PayloadDoc | null> {
+  const runQueryPayload = ctx.runQuery as (
+    reference: unknown,
+    args: { payloadId: PayloadDoc["_id"] },
+  ) => Promise<PayloadDoc | null>;
+
+  return runQueryPayload(component.payloads.getPayload, { payloadId });
 }
 
 export function makeConvexEncoded(
@@ -86,33 +165,43 @@ export function makeConvexEncoded(
     string,
     {
       workflow: Workflow.Any;
-      execute: (payload: object, executionId: string) => Effect.Effect<any, any, any>;
+      execute: (
+        payload: object,
+        executionId: string,
+      ) => Effect.Effect<unknown, unknown, WorkflowInstance | WorkflowEngine>;
     }
   >();
 
   const encoded = {
-    register: Effect.fnUntraced(function*(workflow: Workflow.Any, execute: any) {
-      workflows.set(workflow.name, { workflow, execute });
+    register: Effect.fnUntraced(function*(workflow: Workflow.Any, execute: unknown) {
+      workflows.set(workflow.name, {
+        workflow,
+        execute: execute as (
+          payload: object,
+          executionId: string,
+        ) => Effect.Effect<unknown, unknown, WorkflowInstance | WorkflowEngine>,
+      });
     }),
 
-    execute: Effect.fnUntraced(function*(workflow: Workflow.Any, options: any) {
+    execute: Effect.fnUntraced(function*(workflow: Workflow.Any, options: unknown) {
       const convex = yield* ConvexCtx;
+      const executeOptions = asExecuteOptions(options);
 
       const created = yield* Effect.promise(() =>
         convex.runMutation(component.executions.createExecution, {
           workflowName: workflow.name,
-          executionId: options.executionId,
-          payload: options.payload,
-          parentExecutionId: options.parent?.executionId,
+          executionId: executeOptions.executionId,
+          payload: executeOptions.payload,
+          parentExecutionId: executeOptions.parent?.executionId,
         }),
       );
 
-      if (options.discard) {
+      if (executeOptions.discard) {
         if (created.created) {
           yield* Effect.promise(() =>
             hooks.enqueueRunner(convex, {
               workflow,
-              executionId: options.executionId,
+              executionId: executeOptions.executionId,
               generation: 0,
             }),
           );
@@ -121,11 +210,11 @@ export function makeConvexEncoded(
       }
 
       const execution = yield* Effect.promise(() =>
-        readExecution(convex, component, options.executionId),
+        readExecution(convex, component, executeOptions.executionId),
       );
       if (!execution) {
         return new Workflow.Complete({
-          exit: Exit.fail(`Execution not found: ${options.executionId}`),
+          exit: Exit.fail(`Execution not found: ${executeOptions.executionId}`),
         });
       }
 
@@ -136,22 +225,20 @@ export function makeConvexEncoded(
 
       yield* Effect.promise(() =>
         convex.runMutation(component.executions.setExecutionRunning, {
-          executionId: options.executionId,
+          executionId: executeOptions.executionId,
           generation: execution.generation,
         }),
       );
 
       const replaySteps = yield* Effect.promise(() =>
-        convex.runQuery(component.journalSteps.loadJournalForExecution, {
-          executionId: options.executionId,
-        }),
+        readJournalSteps(convex, component, executeOptions.executionId),
       );
 
       const registered = workflows.get(workflow.name);
       if (!registered) {
         yield* Effect.promise(() =>
           convex.runMutation(component.executions.completeExecution, {
-            executionId: options.executionId,
+            executionId: executeOptions.executionId,
             generation: execution.generation,
             kind: "failure",
             error: `Workflow not registered: ${workflow.name}`,
@@ -163,20 +250,19 @@ export function makeConvexEncoded(
       }
 
       const engine = yield* WorkflowEngine;
-      const instance = WorkflowInstance.initial(workflow, options.executionId);
+      const instance = WorkflowInstance.initial(workflow, executeOptions.executionId);
 
       let payload = execution.payloadPreview;
-      if (execution.payloadRef) {
+      const payloadRef = execution.payloadRef;
+      if (payloadRef) {
         const payloadDoc = yield* Effect.promise(() =>
-          convex.runQuery(component.payloads.getPayload as any, {
-            payloadId: execution.payloadRef as any,
-          }),
+          readPayload(convex, component, payloadRef),
         );
         payload = payloadDoc?.data ?? execution.payloadPreview;
       }
 
       const replayState: ReplayState = { steps: replaySteps, cursor: 0 };
-      const result = yield* registered.execute(payload, options.executionId).pipe(
+      const result = yield* registered.execute(payload, executeOptions.executionId).pipe(
         Workflow.intoResult,
         Effect.provideService(ReplayStateTag, replayState),
         Effect.provideService(WorkflowInstance, instance),
@@ -184,31 +270,30 @@ export function makeConvexEncoded(
       );
 
       if (result._tag === "Complete") {
-        if (Exit.isSuccess(result.exit)) {
-          const successExit = result.exit as any;
-          yield* Effect.promise(() =>
-            convex.runMutation(component.executions.completeExecution, {
-              executionId: options.executionId,
-              generation: execution.generation,
-              kind: "success",
-              result: successExit.value,
-            }),
-          );
-        } else {
-          const failureExit = result.exit as any;
-          yield* Effect.promise(() =>
-            convex.runMutation(component.executions.completeExecution, {
-              executionId: options.executionId,
-              generation: execution.generation,
-              kind: "failure",
-              error: String(failureExit.cause),
-            }),
-          );
-        }
+        yield* Exit.match(result.exit, {
+          onSuccess: (value) =>
+            Effect.promise(() =>
+              convex.runMutation(component.executions.completeExecution, {
+                executionId: executeOptions.executionId,
+                generation: execution.generation,
+                kind: "success",
+                result: value,
+              }),
+            ),
+          onFailure: (cause) =>
+            Effect.promise(() =>
+              convex.runMutation(component.executions.completeExecution, {
+                executionId: executeOptions.executionId,
+                generation: execution.generation,
+                kind: "failure",
+                error: String(cause),
+              }),
+            ),
+        });
       } else {
         yield* Effect.promise(() =>
           convex.runMutation(component.executions.setExecutionSuspended, {
-            executionId: options.executionId,
+            executionId: executeOptions.executionId,
             generation: execution.generation,
           }),
         );
@@ -336,7 +421,6 @@ export function makeConvexEncoded(
       );
 
       replay.steps.push({
-        executionId: instance.executionId,
         stepNumber,
         state: "suspended",
         signature,
@@ -357,38 +441,45 @@ export function makeConvexEncoded(
       );
     }),
 
-    deferredDone: Effect.fnUntraced(function*(options: any) {
+    deferredDone: Effect.fnUntraced(function*(options: unknown) {
       const convex = yield* ConvexCtx;
+      const doneOptions = asDeferredDoneOptions(options);
+
       yield* Effect.promise(() =>
         convex.runMutation(component.deferreds.deferredDone, {
-          executionId: options.executionId,
-          deferredName: options.deferredName,
-          exit: options.exit,
+          executionId: doneOptions.executionId,
+          deferredName: doneOptions.deferredName,
+          exit: doneOptions.exit,
         }),
       );
     }),
 
-    scheduleClock: Effect.fnUntraced(function*(_workflow: Workflow.Any, options: any) {
+    scheduleClock: Effect.fnUntraced(function*(
+      _workflow: Workflow.Any,
+      options: unknown,
+    ) {
       const convex = yield* ConvexCtx;
+      const clockOptions = asScheduleClockOptions(options);
+
       const execution = yield* Effect.promise(() =>
-        readExecution(convex, component, options.executionId),
+        readExecution(convex, component, clockOptions.executionId),
       );
       if (!execution) {
         return;
       }
 
-      const ms = Duration.toMillis(options.clock.duration);
+      const ms = Duration.toMillis(clockOptions.clock.duration);
       const runAfter = Math.max(0, Math.ceil(ms));
 
       yield* Effect.promise(() =>
-        convex.scheduler.runAfter(runAfter, component.deferreds.deferredDone as any, {
-          executionId: options.executionId,
-          deferredName: options.clock.deferred.name,
+        scheduleDeferredCompletion(convex.scheduler, component, runAfter, {
+          executionId: clockOptions.executionId,
+          deferredName: clockOptions.clock.deferred.name,
           exit: Exit.void,
         }),
       );
     }),
-  } as any;
+  };
 
-  return encoded as Encoded;
+  return encoded as unknown as Encoded;
 }

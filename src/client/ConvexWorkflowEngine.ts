@@ -5,6 +5,19 @@ import type {
   GenericQueryCtx,
 } from "convex/server";
 import type { ComponentApi } from "../component/_generated/component.js";
+import type {
+  ExecutionStatus,
+  LogLevel,
+  LogSource,
+  SortOrder,
+  SpanKind,
+  SpanStatus,
+  StepState,
+} from "../shared/validators.js";
+import {
+  scheduleRunnerFanIn,
+  serializeRunnerHandle,
+} from "./boundaries.js";
 
 export type MutationRunCtx = Pick<
   GenericMutationCtx<GenericDataModel>,
@@ -45,11 +58,11 @@ export class ConvexWorkflowEngine {
       tenantId: args.tenantId,
       parentExecutionId: args.parentExecutionId,
       traceId: args.traceId,
-      runnerHandle: args.runner as string,
+      runnerHandle: serializeRunnerHandle(args.runner),
     });
 
     if (created) {
-      await ctx.scheduler.runAfter(0, this.component.runner.run as any, {
+      await scheduleRunnerFanIn(ctx.scheduler, this.component, {
         executionId: args.executionId,
         generation: 0,
       });
@@ -85,7 +98,7 @@ export class ConvexWorkflowEngine {
       return;
     }
 
-    await ctx.scheduler.runAfter(0, this.component.runner.run as any, {
+    await scheduleRunnerFanIn(ctx.scheduler, this.component, {
       executionId: args.executionId,
       generation: execution.generation,
     });
@@ -95,20 +108,14 @@ export class ConvexWorkflowEngine {
     ctx: QueryRunCtx,
     args?: {
       workflowName?: string;
-      status?:
-        | "pending"
-        | "running"
-        | "suspended"
-        | "completed"
-        | "failed"
-        | "interrupted";
+      status?: ExecutionStatus;
       tenantId?: string;
       startedAfter?: number;
       startedBefore?: number;
       limit?: number;
       cursorStartedAt?: number;
       cursorExecutionId?: string;
-      order?: "asc" | "desc";
+      order?: SortOrder;
     },
   ) {
     return await ctx.runQuery(this.component.dashboard.listExecutions, {
@@ -134,7 +141,7 @@ export class ConvexWorkflowEngine {
     ctx: QueryRunCtx,
     args: {
       executionId: string;
-      state?: "started" | "suspended" | "completed" | "failed" | "canceled";
+      state?: StepState;
       limit?: number;
       afterStepNumber?: number;
     },
@@ -146,8 +153,8 @@ export class ConvexWorkflowEngine {
     ctx: QueryRunCtx,
     args: {
       executionId: string;
-      kind?: "workflow" | "activity" | "deferred" | "clock" | "system";
-      status?: "started" | "ended";
+      kind?: SpanKind;
+      status?: SpanStatus;
       limit?: number;
       afterStartTime?: number;
     },
@@ -159,12 +166,12 @@ export class ConvexWorkflowEngine {
     ctx: QueryRunCtx,
     args: {
       executionId: string;
-      level?: "debug" | "info" | "warn" | "error";
-      source?: "workflow" | "activity" | "engine" | "system";
+      level?: LogLevel;
+      source?: LogSource;
       spanId?: string;
       limit?: number;
       afterTimestamp?: number;
-      order?: "asc" | "desc";
+      order?: SortOrder;
     },
   ) {
     return await ctx.runQuery(this.component.dashboard.listExecutionLogs, args);
@@ -181,7 +188,7 @@ export class ConvexWorkflowEngine {
       maxLogDataBytes?: number;
       maxSpanAttrBytes?: number;
       retentionDays?: number;
-      defaultLogLevel?: "debug" | "info" | "warn" | "error";
+      defaultLogLevel?: LogLevel;
     },
   ) {
     return await ctx.runMutation(this.component.config.setConfig, args);

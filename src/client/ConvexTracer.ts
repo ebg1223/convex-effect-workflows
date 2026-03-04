@@ -28,9 +28,7 @@ export function makeConvexTracer(
           spanId,
           parentSpanId,
           name,
-          kind: (kind === "server" || kind === "client" || kind === "producer" || kind === "consumer"
-            ? "system"
-            : "system") as any,
+          kind: "system",
           input: undefined,
           attributes: options?.attributes,
         })

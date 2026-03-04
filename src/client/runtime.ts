@@ -18,8 +18,8 @@ export function makeWorkflowEngine(
 export function provideConvexCtx<A, E, R>(
   effect: Effect.Effect<A, E, R>,
   ctx: ConvexWorkflowCtx,
-): Effect.Effect<A, E, Exclude<R, ConvexCtx>> {
-  return Effect.provideService(effect, ConvexCtx, ctx) as any;
+) {
+  return Effect.provideService(effect, ConvexCtx, ctx);
 }
 
 export function layerConvexWorkflowEngine(

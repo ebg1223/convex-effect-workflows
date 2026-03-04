@@ -63,6 +63,7 @@ export const vSpanKind = v.union(
 export type SpanKind = Infer<typeof vSpanKind>;
 
 export const vSpanStatus = v.union(v.literal("started"), v.literal("ended"));
+export type SpanStatus = Infer<typeof vSpanStatus>;
 
 export const vLogLevel = v.union(
   v.literal("debug"),
@@ -70,6 +71,7 @@ export const vLogLevel = v.union(
   v.literal("warn"),
   v.literal("error"),
 );
+export type LogLevel = Infer<typeof vLogLevel>;
 
 export const vLogSource = v.union(
   v.literal("workflow"),
@@ -77,6 +79,10 @@ export const vLogSource = v.union(
   v.literal("engine"),
   v.literal("system"),
 );
+export type LogSource = Infer<typeof vLogSource>;
+
+export const vSortOrder = v.union(v.literal("asc"), v.literal("desc"));
+export type SortOrder = Infer<typeof vSortOrder>;
 
 export const vPayloadKind = v.union(
   v.literal("executionPayload"),
@@ -87,3 +93,4 @@ export const vPayloadKind = v.union(
   v.literal("spanOutput"),
   v.literal("logData"),
 );
+export type PayloadKind = Infer<typeof vPayloadKind>;

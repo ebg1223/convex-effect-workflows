@@ -1,8 +1,8 @@
-import { makeFunctionReference, type FunctionReference } from "convex/server";
 import { v } from "convex/values";
 import { mutation, type MutationCtx } from "./_generated/server.js";
 import type { Doc, Id } from "./_generated/dataModel.js";
 import { DEFAULT_RETENTION_DAYS } from "../shared/constants.js";
+import { scheduleCleanupOldExecutions } from "./boundaries.js";
 
 const TERMINAL_STATUSES = ["completed", "failed", "interrupted"] as const;
 
@@ -204,10 +204,7 @@ export const cleanupOldExecutions = mutation({
     }
 
     if (hasMore) {
-      const cleanupRef = makeFunctionReference(
-        "cleanup:cleanupOldExecutions",
-      ) as FunctionReference<"mutation", "public">;
-      await ctx.scheduler.runAfter(0, cleanupRef, {
+      await scheduleCleanupOldExecutions(ctx.scheduler, {
         retentionDays,
         limit,
       });

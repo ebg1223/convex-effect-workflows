@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { internalActionGeneric } from "convex/server";
 import { v } from "convex/values";
 import { WorkflowInstance } from "@effect/workflow/WorkflowEngine";
@@ -35,14 +36,15 @@ export async function runRegisteredActivity(args: {
   const exit = await Effect.runPromiseExit(
     activity.executeEncoded.pipe(
       Effect.provideService(WorkflowInstance, instance),
-      Effect.provideService(Activity.CurrentAttempt as any, args.attempt),
+      Effect.provideService(Activity.CurrentAttempt as never, args.attempt),
     ),
   );
 
-  if (exit._tag === "Success") {
+  if (Exit.isSuccess(exit)) {
     return exit.value;
   }
-  throw new Error(String((exit as any).cause));
+
+  throw new Error(String(exit.cause));
 }
 
 /**
@@ -56,3 +58,5 @@ export function defineActivityWorker() {
     },
   });
 }
+
+export type ActivityWorkerReference = ReturnType<typeof defineActivityWorker>;

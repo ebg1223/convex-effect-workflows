@@ -1,7 +1,7 @@
 import { vResult } from "@convex-dev/workpool";
-import { makeFunctionReference, type FunctionReference } from "convex/server";
 import { v } from "convex/values";
 import { mutation } from "./_generated/server.js";
+import { scheduleRunnerFanIn } from "./boundaries.js";
 import { nowTs } from "./utils.js";
 
 const vCompletionContext = v.object({
@@ -158,10 +158,7 @@ export const handleActivityCompletion = mutation({
       execution.status !== "failed" &&
       execution.status !== "completed"
     ) {
-      const runnerRef = makeFunctionReference(
-        "runner:run",
-      ) as FunctionReference<"mutation", "public">;
-      await ctx.scheduler.runAfter(0, runnerRef, {
+      await scheduleRunnerFanIn(ctx.scheduler, {
         executionId: args.context.executionId,
         generation: execution.generation,
       });

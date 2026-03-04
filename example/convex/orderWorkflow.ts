@@ -64,7 +64,7 @@ export const activityWorker = defineActivityWorker();
 export const orderRunner = defineWorkflowRunner(
   components.effectWorkflows,
   ProcessOrder,
-  executeOrder as any,
+  executeOrder,
   {
     activityWorker,
   },

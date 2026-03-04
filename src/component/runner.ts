@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation } from "./_generated/server.js";
+import { deserializeRunnerHandle } from "./boundaries.js";
 
 /**
  * Fan-in runner trigger for workflow resumption.
@@ -42,10 +43,14 @@ export const run = mutation({
       return { enqueued: false, reason: "runner_handle_missing" };
     }
 
-    await ctx.scheduler.runAfter(0, execution.runnerHandle as any, {
-      executionId: execution.executionId,
-      generation: execution.generation,
-    });
+    await ctx.scheduler.runAfter(
+      0,
+      deserializeRunnerHandle(execution.runnerHandle),
+      {
+        executionId: execution.executionId,
+        generation: execution.generation,
+      },
+    );
 
     return { enqueued: true };
   },

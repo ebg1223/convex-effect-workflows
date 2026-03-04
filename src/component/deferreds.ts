@@ -1,6 +1,6 @@
-import { makeFunctionReference, type FunctionReference } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server.js";
+import { scheduleRunnerFanIn } from "./boundaries.js";
 import { persistBoundedPayload, hydratePayload } from "./payloads.js";
 import { nowTs } from "./utils.js";
 
@@ -79,10 +79,7 @@ export const deferredDone = mutation({
       execution.status !== "failed" &&
       execution.status !== "interrupted"
     ) {
-      const runnerRef = makeFunctionReference(
-        "runner:run",
-      ) as FunctionReference<"mutation", "public">;
-      await ctx.scheduler.runAfter(0, runnerRef, {
+      await scheduleRunnerFanIn(ctx.scheduler, {
         executionId: execution.executionId,
         generation: execution.generation,
       });
