@@ -30,7 +30,7 @@ type ReplayState = {
 };
 
 const ReplayStateTag = Context.GenericTag<ReplayState>(
-  "convexfectflows/ReplayState",
+  "convex-effect-workflows/ReplayState",
 );
 
 export type RunnerEnqueueArgs = {

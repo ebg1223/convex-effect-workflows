@@ -1,4 +1,4 @@
-# Example host app for `convexfectflows`
+# Example host app for `convex-effect-workflows`
 
 This folder contains the full host-app example (including test helpers).
 

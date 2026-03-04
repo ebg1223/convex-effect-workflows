@@ -1,4 +1,4 @@
-# convexfectflows
+# convex-effect-workflows
 
 Effect-native durable workflows for Convex with first-class observability tables.
 
@@ -38,7 +38,7 @@ import {
   defineActivityWorker,
   registerActivity,
   functionHandleForRunner,
-} from "convexfectflows";
+} from "convex-effect-workflows";
 
 const ProcessOrder = Workflow.make({
   name: "processOrder",
@@ -92,7 +92,7 @@ For real `convex dev` / `convex deploy` from this repo, use
 `example/convex-deploy/` (wired via repo-root `convex.json`).
 
 This is the deployment model for standalone components: the host app mounts
-`convexfectflows/convex.config` when published, or `../../src/component/convex.config.js`
+`convex-effect-workflows/convex.config` when published, or `../../src/component/convex.config.js`
 for local repo testing.
 
 ## Development
