@@ -19,6 +19,18 @@ const components = componentsGeneric() as {
   effectWorkflows: EffectWorkflowsComponentApi<"effectWorkflows">;
 };
 
+const payloadPreviewTruncated = (payloadPreview: unknown): boolean | undefined => {
+  if (
+    typeof payloadPreview === "object" &&
+    payloadPreview !== null &&
+    "_truncated" in payloadPreview &&
+    typeof (payloadPreview as { _truncated?: unknown })._truncated === "boolean"
+  ) {
+    return (payloadPreview as { _truncated: boolean })._truncated;
+  }
+  return undefined;
+};
+
 const RetryThenSuccessWorkflow = Workflow.make({
   name: "retryThenSuccessScenario",
   payload: Schema.Struct({ id: Schema.String }),
@@ -294,6 +306,68 @@ export const listRetryExhaustedExecutions = query({
       workflowName: RetryExhaustedWorkflow.name,
       limit: args.limit,
     });
+  },
+});
+
+export const createPayloadBoundaryExecutions = mutation({
+  args: {
+    baseId: v.string(),
+    underSize: v.number(),
+    overSize: v.number(),
+  },
+  returns: v.object({
+    underExecutionId: v.string(),
+    overExecutionId: v.string(),
+    underHasPayloadRef: v.boolean(),
+    overHasPayloadRef: v.boolean(),
+    underPayloadPreviewTruncated: v.optional(v.boolean()),
+    overPayloadPreviewTruncated: v.optional(v.boolean()),
+  }),
+  handler: async (ctx, args) => {
+    const underExecutionId = `${args.baseId}_under`;
+    const overExecutionId = `${args.baseId}_over`;
+
+    await ctx.runMutation(components.effectWorkflows.executions.createExecution, {
+      workflowName: "payloadBoundaryScenario",
+      executionId: underExecutionId,
+      payload: {
+        blob: "x".repeat(args.underSize),
+      },
+    });
+
+    await ctx.runMutation(components.effectWorkflows.executions.createExecution, {
+      workflowName: "payloadBoundaryScenario",
+      executionId: overExecutionId,
+      payload: {
+        blob: "y".repeat(args.overSize),
+      },
+    });
+
+    const underExecution = await ctx.runQuery(
+      components.effectWorkflows.executions.getExecution,
+      {
+        executionId: underExecutionId,
+      },
+    );
+    const overExecution = await ctx.runQuery(
+      components.effectWorkflows.executions.getExecution,
+      {
+        executionId: overExecutionId,
+      },
+    );
+
+    return {
+      underExecutionId,
+      overExecutionId,
+      underHasPayloadRef: underExecution?.payloadRef !== undefined,
+      overHasPayloadRef: overExecution?.payloadRef !== undefined,
+      underPayloadPreviewTruncated: payloadPreviewTruncated(
+        underExecution?.payloadPreview,
+      ),
+      overPayloadPreviewTruncated: payloadPreviewTruncated(
+        overExecution?.payloadPreview,
+      ),
+    };
   },
 });
 

@@ -15,6 +15,7 @@ stress-oriented flows:
 - `startRetryExhausted` → activity fails even after retries (retry exhaustion)
 - `startForcedFailure` → deterministic immediate failure path
 - `startSleepThenSuccess` → delayed activity path (sleep), then completion
+- `createPayloadBoundaryExecutions` → server-side large payload generation + compact payload-boundary metadata for edge-case assertions
 
 ### Manual commands
 

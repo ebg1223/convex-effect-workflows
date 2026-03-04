@@ -179,6 +179,14 @@ export const interruptExecution = mutation({
   returns: v.object({ generation: v.number() }),
   handler: async (ctx, { executionId, reason }) => {
     const execution = await mustGetExecution(ctx, executionId);
+    if (
+      execution.status === "completed" ||
+      execution.status === "failed" ||
+      execution.status === "interrupted"
+    ) {
+      return { generation: execution.generation };
+    }
+
     const generation = execution.generation + 1;
     await ctx.db.patch(execution._id, {
       status: "interrupted",

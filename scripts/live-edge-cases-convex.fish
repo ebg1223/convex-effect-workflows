@@ -29,12 +29,47 @@ function assert_jq --argument-names json expr
     printf '%s\n' "$json" | jq -e "$expr" >/dev/null
 end
 
+function run_convex --argument-names scope func payload
+    set -l max_attempts 6
+
+    for attempt in (seq 1 $max_attempts)
+        set -l out ""
+        if test "$scope" = "component"
+            set out (npx convex run --component effectWorkflows $func "$payload" 2>&1)
+        else
+            set out (npx convex run $func "$payload" 2>&1)
+        end
+        set -l rc $status
+
+        if test $rc -eq 0
+            echo "$out"
+            return 0
+        end
+
+        set -l transient 0
+        if string match -rq 'WorkerOverloaded|InternalServerError|Try again later|timed out' -- "$out"
+            set transient 1
+        end
+
+        echo "$out" 1>&2
+
+        if test $transient -eq 1; and test $attempt -lt $max_attempts
+            sleep (math "min(8, $attempt)")
+            continue
+        end
+
+        return $rc
+    end
+
+    return 1
+end
+
 function run_component --argument-names func payload
-    npx convex run --component effectWorkflows $func "$payload"
+    run_convex component $func "$payload"
 end
 
 function run_public --argument-names func payload
-    npx convex run $func "$payload"
+    run_convex public $func "$payload"
 end
 
 function poll_public_terminal --argument-names get_func execution_id max_attempts sleep_sec
@@ -170,10 +205,54 @@ else
     set -l step (run_component journalSteps:getJournalStep (printf '{"executionId":"%s","stepNumber":0}' "$exec_id"))
     set -l ex (run_component executions:getExecution (printf '{"executionId":"%s"}' "$exec_id"))
 
-    if test $s1 -eq 0; and test $s2 -eq 0; and test $si1 -eq 0; and test $si2 -eq 0; and test $ss -eq 0; and assert_jq "$i1" '.generation == 1'; and assert_jq "$i2" '.generation == 2'; and assert_jq "$stale" '.processed == true and .stale == true and .resumed == false'; and assert_jq "$step" '.state == "suspended"'; and assert_jq "$ex" '.status == "interrupted" and .generation == 2'
+    set -l t1_ok 1
+    set -l t1_errors
+
+    if test $s1 -ne 0
+        set t1_ok 0
+        set -a t1_errors "appendJournalStep failed"
+    end
+    if test $s2 -ne 0
+        set t1_ok 0
+        set -a t1_errors "suspendJournalStep failed"
+    end
+    if test $si1 -ne 0
+        set t1_ok 0
+        set -a t1_errors "first interrupt failed"
+    end
+    if test $si2 -ne 0
+        set t1_ok 0
+        set -a t1_errors "second interrupt failed"
+    end
+    if test $ss -ne 0
+        set t1_ok 0
+        set -a t1_errors "stale completion call failed"
+    end
+    if not assert_jq "$i1" '.generation == 1'
+        set t1_ok 0
+        set -a t1_errors "first interrupt generation != 1"
+    end
+    if not assert_jq "$i2" '.generation == 1'
+        set t1_ok 0
+        set -a t1_errors "second interrupt should be terminal no-op (generation == 1)"
+    end
+    if not assert_jq "$stale" '.processed == true and .stale == true and .resumed == false'
+        set t1_ok 0
+        set -a t1_errors "stale completion contract mismatch"
+    end
+    if not assert_jq "$step" '.state == "suspended"'
+        set t1_ok 0
+        set -a t1_errors "step not left suspended"
+    end
+    if not assert_jq "$ex" '.status == "interrupted" and .generation == 1 and .error == "t1-first"'
+        set t1_ok 0
+        set -a t1_errors "execution should remain interrupted with generation=1 and original error"
+    end
+
+    if test $t1_ok -eq 1
         pass_case "$T"
     else
-        fail_case "$T" "guard expectations failed" "$ex"
+        fail_case "$T" (string join '; ' $t1_errors) (printf '{"i1":%s,"i2":%s,"stale":%s,"step":%s,"execution":%s}' "$i1" "$i2" "$stale" "$step" "$ex")
     end
 end
 
@@ -226,36 +305,19 @@ else
 end
 
 # -----------------------------------------------------------------------------
-# T4: Payload under/over inline threshold
+# T4: Payload under/over inline threshold (server-side generation)
 # -----------------------------------------------------------------------------
 set -l T "T4 payload boundary under/over threshold"
-set -l under_exec "edge_t4_under_"(date +%s)
-set -l over_exec "edge_t4_over_"(date +%s)
-
-set -l under_blob (string repeat -n 1000 x)
-set -l over_blob (string repeat -n 256400 y)
-set -l under_payload (jq -nc --arg blob "$under_blob" '{blob:$blob}')
-set -l over_payload (jq -nc --arg blob "$over_blob" '{blob:$blob}')
-set -l under_create (jq -nc --arg id "$under_exec" --argjson payload "$under_payload" '{workflowName:"edgeT4", executionId:$id, payload:$payload}')
-set -l over_create (jq -nc --arg id "$over_exec" --argjson payload "$over_payload" '{workflowName:"edgeT4", executionId:$id, payload:$payload}')
-
-set -l c_under (run_component executions:createExecution "$under_create")
-set -l su $status
-set -l c_over (run_component executions:createExecution "$over_create")
-set -l so $status
-
-if test $su -ne 0; or test $so -ne 0
-    fail_case "$T" "createExecution failed (possible arg-size limit)" "$c_over"
+set -l base_id "edge_t4_"(date +%s)
+set -l boundary_payload (printf '{"baseId":"%s","underSize":200000,"overSize":300000}' "$base_id")
+set -l boundary (run_public scenarioWorkflow:createPayloadBoundaryExecutions "$boundary_payload")
+if test $status -ne 0
+    fail_case "$T" "createPayloadBoundaryExecutions failed" "$boundary"
 else
-    set -l g_under (run_component executions:getExecution (printf '{"executionId":"%s"}' "$under_exec"))
-    set -l suq $status
-    set -l g_over (run_component executions:getExecution (printf '{"executionId":"%s"}' "$over_exec"))
-    set -l soq $status
-
-    if test $suq -eq 0; and test $soq -eq 0; and assert_jq "$g_under" '.payloadRef == null'; and assert_jq "$g_over" '.payloadRef != null'; and assert_jq "$g_over" '.payloadPreview._truncated == true'
+    if assert_jq "$boundary" '.underHasPayloadRef == false and .overHasPayloadRef == true and .overPayloadPreviewTruncated == true'
         pass_case "$T"
     else
-        fail_case "$T" "payload offload boundary expectations failed" (printf '{"under":%s,"over":%s}' "$g_under" "$g_over")
+        fail_case "$T" "payload offload boundary expectations failed" "$boundary"
     end
 end
 
@@ -327,18 +389,44 @@ set -l uniq_count (printf '%s\n' $uniq | sed '/^$/d' | wc -l | string trim)
 set -l all_completed 1
 set -l burst_statuses
 if test "$err_count" = "0"; and test "$uniq_count" = "$burst_count"
-    for eid in $uniq
-        set -l d (poll_public_terminal orderWorkflow:getOrderExecution "$eid" 180 1)
-        if test $status -ne 0
-            set all_completed 0
-            set -a burst_statuses "$eid:timeout"
-            continue
+    set -l pending $uniq
+
+    for attempt in (seq 1 180)
+        if test (count $pending) -eq 0
+            break
         end
 
-        set -l st (printf '%s\n' "$d" | jq -r '.execution.status // "missing"')
-        set -a burst_statuses "$eid:$st"
-        if test "$st" != "completed"
-            set all_completed 0
+        set -l next_pending
+        for eid in $pending
+            set -l payload (printf '{"executionId":"%s"}' "$eid")
+            set -l d (run_public orderWorkflow:getOrderExecution "$payload")
+            if test $status -ne 0
+                # Transient read failure; keep pending.
+                set -a next_pending $eid
+                continue
+            end
+
+            set -l st (printf '%s\n' "$d" | jq -r '.execution.status // "missing"')
+            if contains -- $st completed failed interrupted
+                set -a burst_statuses "$eid:$st"
+                if test "$st" != "completed"
+                    set all_completed 0
+                end
+            else
+                set -a next_pending $eid
+            end
+        end
+
+        set pending $next_pending
+        if test (count $pending) -gt 0
+            sleep 1
+        end
+    end
+
+    if test (count $pending) -gt 0
+        set all_completed 0
+        for eid in $pending
+            set -a burst_statuses "$eid:timeout"
         end
     end
 else
@@ -515,7 +603,9 @@ else
         if test $status -ne 0
             fail_case "$T" "did not reach terminal state" "$final"
         else
+            set -l race_outcome (printf '%s\n' "$final" | jq -r '.execution.status // "missing"')
             if assert_jq "$final" '.execution.status == "completed" or .execution.status == "interrupted"'
+                echo "   race outcome=$race_outcome"
                 pass_case "$T"
             else
                 fail_case "$T" "unexpected terminal status" "$final"
@@ -532,26 +622,78 @@ set -l a "edge_t12_a_"(date +%s)
 set -l b "edge_t12_b_"(date +%s)
 
 set -l ca (run_component executions:createExecution (printf '{"workflowName":"edgeT12","executionId":"%s","payload":{}}' "$a"))
+set -l ca_status $status
 set -l cb (run_component executions:createExecution (printf '{"workflowName":"edgeT12","executionId":"%s","payload":{}}' "$b"))
+set -l cb_status $status
 
-if test $status -ne 0
-    fail_case "$T" "createExecution failed" "$cb"
+if test $ca_status -ne 0; or test $cb_status -ne 0
+    fail_case "$T" "createExecution failed" (printf 'ca_status=%s cb_status=%s ca=%s cb=%s' "$ca_status" "$cb_status" "$ca" "$cb")
 else
     set -l ar1 (run_component executions:setExecutionRunning (printf '{"executionId":"%s","generation":0}' "$a"))
     set -l ai (run_component executions:interruptExecution (printf '{"executionId":"%s","reason":"t12"}' "$a"))
+    set -l ai_term (run_component executions:interruptExecution (printf '{"executionId":"%s","reason":"t12-second"}' "$a"))
     set -l ar_stale (run_component executions:setExecutionRunning (printf '{"executionId":"%s","generation":0}' "$a"))
     set -l ar_term (run_component executions:setExecutionRunning (printf '{"executionId":"%s","generation":1}' "$a"))
     set -l aex (run_component executions:getExecution (printf '{"executionId":"%s"}' "$a"))
 
     set -l bs1 (run_component executions:setExecutionSuspended (printf '{"executionId":"%s","generation":0}' "$b"))
     set -l bc (run_component executions:completeExecution (printf '{"executionId":"%s","generation":0,"kind":"success","result":{"ok":true}}' "$b"))
+    set -l bi_term (run_component executions:interruptExecution (printf '{"executionId":"%s","reason":"late interrupt"}' "$b"))
     set -l bs_term (run_component executions:setExecutionSuspended (printf '{"executionId":"%s","generation":0}' "$b"))
     set -l bex (run_component executions:getExecution (printf '{"executionId":"%s"}' "$b"))
 
-    if assert_jq "$ar1" '.changed == true'; and assert_jq "$ai" '.generation == 1'; and assert_jq "$ar_stale" '.changed == false'; and assert_jq "$ar_term" '.changed == false'; and assert_jq "$aex" '.status == "interrupted"'; and assert_jq "$bs1" '.changed == true'; and assert_jq "$bc" '.changed == true'; and assert_jq "$bs_term" '.changed == false'; and assert_jq "$bex" '.status == "completed"'
+    set -l t12_ok 1
+    set -l t12_errors
+
+    if not assert_jq "$ar1" '.changed == true'
+        set t12_ok 0
+        set -a t12_errors "setExecutionRunning initial should change"
+    end
+    if not assert_jq "$ai" '.generation == 1'
+        set t12_ok 0
+        set -a t12_errors "interrupt should bump generation to 1"
+    end
+    if not assert_jq "$ai_term" '.generation == 1'
+        set t12_ok 0
+        set -a t12_errors "interrupt on interrupted execution should be terminal no-op"
+    end
+    if not assert_jq "$ar_stale" '.changed == false'
+        set t12_ok 0
+        set -a t12_errors "setExecutionRunning stale generation should be false"
+    end
+    if not assert_jq "$ar_term" '.changed == false'
+        set t12_ok 0
+        set -a t12_errors "setExecutionRunning terminal should be false"
+    end
+    if not assert_jq "$aex" '.status == "interrupted" and .generation == 1 and .error == "t12"'
+        set t12_ok 0
+        set -a t12_errors "execution A should remain interrupted with original reason"
+    end
+    if not assert_jq "$bs1" '.changed == true'
+        set t12_ok 0
+        set -a t12_errors "setExecutionSuspended initial should change"
+    end
+    if not assert_jq "$bc" '.changed == true'
+        set t12_ok 0
+        set -a t12_errors "completeExecution should change for execution B"
+    end
+    if not assert_jq "$bi_term" '.generation == 0'
+        set t12_ok 0
+        set -a t12_errors "interrupt on completed execution should be terminal no-op"
+    end
+    if not assert_jq "$bs_term" '.changed == false'
+        set t12_ok 0
+        set -a t12_errors "setExecutionSuspended terminal should be false"
+    end
+    if not assert_jq "$bex" '.status == "completed" and .generation == 0 and (.error == null or .error == "")'
+        set t12_ok 0
+        set -a t12_errors "execution B should remain completed without interrupt mutation"
+    end
+
+    if test $t12_ok -eq 1
         pass_case "$T"
     else
-        fail_case "$T" "terminal guard transitions failed" (printf '{"a":%s,"b":%s}' "$aex" "$bex")
+        fail_case "$T" (string join '; ' $t12_errors) (printf '{"ar1":%s,"ai":%s,"aiTerm":%s,"arStale":%s,"arTerm":%s,"aExecution":%s,"bs1":%s,"bc":%s,"biTerm":%s,"bsTerm":%s,"bExecution":%s}' "$ar1" "$ai" "$ai_term" "$ar_stale" "$ar_term" "$aex" "$bs1" "$bc" "$bi_term" "$bs_term" "$bex")
     end
 end
 

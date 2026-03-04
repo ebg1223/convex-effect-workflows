@@ -175,6 +175,77 @@ describe("component core invariants", () => {
     expect(step!.state).toBe("suspended");
   });
 
+  test("interruptExecution is a no-op for terminal executions", async () => {
+    const t = initConvexTest();
+
+    await t.mutation(api.executions.createExecution, {
+      workflowName: "testWorkflow",
+      executionId: "exec-interrupt-completed",
+      payload: {},
+    });
+
+    await t.mutation(api.executions.completeExecution, {
+      executionId: "exec-interrupt-completed",
+      generation: 0,
+      kind: "success",
+      result: { ok: true },
+    });
+
+    const beforeCompleted = await t.query(api.executions.getExecution, {
+      executionId: "exec-interrupt-completed",
+    });
+
+    const completedInterrupt = await t.mutation(api.executions.interruptExecution, {
+      executionId: "exec-interrupt-completed",
+      reason: "late-interrupt",
+    });
+
+    const afterCompleted = await t.query(api.executions.getExecution, {
+      executionId: "exec-interrupt-completed",
+    });
+
+    expect(beforeCompleted).toBeTruthy();
+    expect(afterCompleted).toBeTruthy();
+    expect(completedInterrupt.generation).toBe(beforeCompleted!.generation);
+    expect(afterCompleted!.status).toBe("completed");
+    expect(afterCompleted!.generation).toBe(beforeCompleted!.generation);
+    expect(afterCompleted!.completedAt).toBe(beforeCompleted!.completedAt);
+    expect(afterCompleted!.error).toBe(beforeCompleted!.error);
+
+    await t.mutation(api.executions.createExecution, {
+      workflowName: "testWorkflow",
+      executionId: "exec-interrupt-interrupted",
+      payload: {},
+    });
+
+    const firstInterrupt = await t.mutation(api.executions.interruptExecution, {
+      executionId: "exec-interrupt-interrupted",
+      reason: "first",
+    });
+
+    const beforeSecondInterrupt = await t.query(api.executions.getExecution, {
+      executionId: "exec-interrupt-interrupted",
+    });
+
+    const secondInterrupt = await t.mutation(api.executions.interruptExecution, {
+      executionId: "exec-interrupt-interrupted",
+      reason: "second",
+    });
+
+    const afterSecondInterrupt = await t.query(api.executions.getExecution, {
+      executionId: "exec-interrupt-interrupted",
+    });
+
+    expect(firstInterrupt.generation).toBe(1);
+    expect(beforeSecondInterrupt).toBeTruthy();
+    expect(afterSecondInterrupt).toBeTruthy();
+    expect(secondInterrupt.generation).toBe(beforeSecondInterrupt!.generation);
+    expect(afterSecondInterrupt!.status).toBe("interrupted");
+    expect(afterSecondInterrupt!.generation).toBe(beforeSecondInterrupt!.generation);
+    expect(afterSecondInterrupt!.completedAt).toBe(beforeSecondInterrupt!.completedAt);
+    expect(afterSecondInterrupt!.error).toBe(beforeSecondInterrupt!.error);
+  });
+
   test("large execution payload is offloaded", async () => {
     const t = initConvexTest();
     const huge = "x".repeat(MAX_INLINE_PAYLOAD_BYTES + 2048);
