@@ -22,27 +22,45 @@ export function generateSpanId(): string {
   return randomHex(8);
 }
 
+type TruncatedPreview = {
+  _truncated: true;
+  preview: string;
+  originalSize?: number;
+};
+
 export function valueSize(value: unknown): number {
   try {
+    // Boundary note: getConvexSize validates Convex Value shape at runtime and
+    // throws for unsupported values, which we convert to size=0.
     return getConvexSize((value ?? null) as Value);
   } catch {
     return 0;
   }
 }
 
-export function toPreview(value: unknown, maxBytes = MAX_PREVIEW_STRING_BYTES) {
+export function toPreview(
+  value: unknown,
+  maxBytes = MAX_PREVIEW_STRING_BYTES,
+): Value | TruncatedPreview | undefined {
   if (value === undefined) {
     return undefined;
   }
-  let json: string;
+
+  let json: string | undefined;
   try {
     json = JSON.stringify(value);
   } catch {
     return { _truncated: true, preview: "<non-serializable>" };
   }
-  if (json.length <= maxBytes) {
-    return value;
+
+  if (json === undefined) {
+    return { _truncated: true, preview: "<non-serializable>" };
   }
+
+  if (json.length <= maxBytes) {
+    return value as Value;
+  }
+
   return {
     _truncated: true,
     preview: json.slice(0, maxBytes),

@@ -28,6 +28,8 @@ export const vStepState = v.union(
 );
 export type StepState = Infer<typeof vStepState>;
 
+// valuePreview intentionally remains v.any(): previews can be raw inline values
+// or truncated preview envelopes for arbitrary user payloads.
 export const vResultEnvelope = v.union(
   v.object({
     kind: v.literal("success"),

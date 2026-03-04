@@ -47,10 +47,14 @@ export async function hydratePayload<T>(
   if (!ref) {
     return preview;
   }
+
   const payload = await ctx.db.get(ref);
   if (!payload || !("data" in payload)) {
     return preview;
   }
+
+  // Boundary note: payload rows store opaque user values. This helper trusts
+  // caller context for T and falls back to preview when offloaded data is missing.
   return payload.data as T;
 }
 

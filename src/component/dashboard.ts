@@ -8,18 +8,168 @@ import {
   MAX_PAGE_SIZE,
 } from "../shared/constants.js";
 import {
+  vDeterminismSignature,
   vExecutionStatus,
   vLogLevel,
   vLogSource,
+  vResultEnvelope,
   vSortOrder,
   vSpanKind,
   vSpanStatus,
+  vStepKind,
   vStepState,
 } from "../shared/validators.js";
 import type { ExecutionStatus, SortOrder } from "../shared/validators.js";
 
 const DEFAULT_SCAN_MULTIPLIER = 8;
 const MAX_SCAN_ROWS = 2000;
+
+const vExecutionDoc = v.object({
+  _id: v.id("executions"),
+  _creationTime: v.number(),
+  workflowName: v.string(),
+  executionId: v.string(),
+  status: vExecutionStatus,
+  generation: v.number(),
+  tenantId: v.optional(v.string()),
+  parentExecutionId: v.optional(v.string()),
+  payloadRef: v.optional(v.id("payloads")),
+  payloadPreview: v.optional(v.any()),
+  payloadSize: v.number(),
+  resultKind: v.optional(v.union(v.literal("success"), v.literal("failure"))),
+  resultRef: v.optional(v.id("payloads")),
+  resultPreview: v.optional(v.any()),
+  error: v.optional(v.string()),
+  traceId: v.string(),
+  runnerHandle: v.optional(v.string()),
+  startedAt: v.number(),
+  completedAt: v.optional(v.number()),
+  lastResumedAt: v.optional(v.number()),
+  lastSuspendedAt: v.optional(v.number()),
+});
+
+const vJournalStepDoc = v.object({
+  _id: v.id("journalSteps"),
+  _creationTime: v.number(),
+  executionId: v.string(),
+  stepNumber: v.number(),
+  kind: vStepKind,
+  name: v.string(),
+  signature: vDeterminismSignature,
+  state: vStepState,
+  attempt: v.optional(v.number()),
+  workId: v.optional(v.string()),
+  spanId: v.optional(v.string()),
+  inputRef: v.optional(v.id("payloads")),
+  inputPreview: v.optional(v.any()),
+  inputSize: v.number(),
+  runResult: v.optional(vResultEnvelope),
+  startedAt: v.number(),
+  completedAt: v.optional(v.number()),
+  resumeToken: v.optional(v.string()),
+});
+
+const vSpanDoc = v.object({
+  _id: v.id("spans"),
+  _creationTime: v.number(),
+  executionId: v.string(),
+  traceId: v.string(),
+  spanId: v.string(),
+  parentSpanId: v.optional(v.string()),
+  stepNumber: v.optional(v.number()),
+  name: v.string(),
+  kind: vSpanKind,
+  status: vSpanStatus,
+  startTime: v.number(),
+  endTime: v.optional(v.number()),
+  attempt: v.optional(v.number()),
+  attributes: v.optional(v.any()),
+  inputRef: v.optional(v.id("payloads")),
+  inputPreview: v.optional(v.any()),
+  inputSize: v.optional(v.number()),
+  outputRef: v.optional(v.id("payloads")),
+  outputPreview: v.optional(v.any()),
+  outputSize: v.optional(v.number()),
+  error: v.optional(v.string()),
+});
+
+const vLogDoc = v.object({
+  _id: v.id("logs"),
+  _creationTime: v.number(),
+  executionId: v.string(),
+  traceId: v.optional(v.string()),
+  spanId: v.optional(v.string()),
+  stepNumber: v.optional(v.number()),
+  level: vLogLevel,
+  message: v.string(),
+  data: v.optional(v.any()),
+  source: vLogSource,
+  timestamp: v.number(),
+});
+
+const vExecutionListResult = v.object({
+  page: v.array(vExecutionDoc),
+  cursor: v.union(
+    v.object({
+      startedAt: v.number(),
+      executionId: v.string(),
+    }),
+    v.null(),
+  ),
+  isDone: v.boolean(),
+});
+
+const vExecutionDetailsResult = v.union(
+  v.object({
+    execution: vExecutionDoc,
+    steps: v.array(vJournalStepDoc),
+    spans: v.array(vSpanDoc),
+    logs: v.array(vLogDoc),
+  }),
+  v.null(),
+);
+
+const vExecutionStepsResult = v.object({
+  page: v.array(vJournalStepDoc),
+  cursor: v.union(v.number(), v.null()),
+  isDone: v.boolean(),
+});
+
+const vExecutionSpansResult = v.object({
+  page: v.array(vSpanDoc),
+  cursor: v.union(
+    v.object({
+      startTime: v.number(),
+      spanId: v.id("spans"),
+    }),
+    v.null(),
+  ),
+  isDone: v.boolean(),
+});
+
+const vExecutionLogsResult = v.object({
+  page: v.array(vLogDoc),
+  cursor: v.union(
+    v.object({
+      timestamp: v.number(),
+      logId: v.id("logs"),
+    }),
+    v.null(),
+  ),
+  isDone: v.boolean(),
+});
+
+const vExecutionMetricsResult = v.object({
+  total: v.number(),
+  completed: v.number(),
+  failed: v.number(),
+  interrupted: v.number(),
+  active: v.number(),
+  successRate: v.number(),
+  avgDurationMs: v.number(),
+  p50DurationMs: v.number(),
+  p95DurationMs: v.number(),
+});
 
 function clampLimit(limit: number | undefined, fallback: number) {
   return Math.max(1, Math.min(limit ?? fallback, MAX_PAGE_SIZE));
@@ -237,7 +387,7 @@ export const listExecutions = query({
     cursorExecutionId: v.optional(v.string()),
     order: v.optional(vSortOrder),
   },
-  returns: v.any(),
+  returns: vExecutionListResult,
   handler: async (ctx, args) => {
     const limit = clampLimit(args.limit, DEFAULT_EXECUTIONS_PAGE_SIZE);
     const order = args.order ?? "desc";
@@ -295,7 +445,7 @@ export const getExecution = query({
   args: {
     executionId: v.string(),
   },
-  returns: v.any(),
+  returns: vExecutionDetailsResult,
   handler: async (ctx, { executionId }) => {
     const execution = await ctx.db
       .query("executions")
@@ -341,7 +491,7 @@ export const listExecutionSteps = query({
     limit: v.optional(v.number()),
     afterStepNumber: v.optional(v.number()),
   },
-  returns: v.any(),
+  returns: vExecutionStepsResult,
   handler: async (ctx, args) => {
     const limit = clampLimit(args.limit, DEFAULT_STEPS_PAGE_SIZE);
     const scanLimit = scanLimitFor(limit, 10);
@@ -382,7 +532,7 @@ export const listExecutionSpans = query({
     afterStartTime: v.optional(v.number()),
     afterSpanId: v.optional(v.string()),
   },
-  returns: v.any(),
+  returns: vExecutionSpansResult,
   handler: async (ctx, args) => {
     const limit = clampLimit(args.limit, DEFAULT_SPANS_PAGE_SIZE);
     const scanLimit = scanLimitFor(limit, 10);
@@ -443,7 +593,7 @@ export const listExecutionLogs = query({
     afterLogId: v.optional(v.string()),
     order: v.optional(vSortOrder),
   },
-  returns: v.any(),
+  returns: vExecutionLogsResult,
   handler: async (ctx, args) => {
     const limit = clampLimit(args.limit, DEFAULT_LOGS_PAGE_SIZE);
     const order = args.order ?? "desc";
@@ -521,7 +671,7 @@ export const executionMetrics = query({
     startedAfter: v.optional(v.number()),
     startedBefore: v.optional(v.number()),
   },
-  returns: v.any(),
+  returns: vExecutionMetricsResult,
   handler: async (ctx, args) => {
     const rows =
       args.startedAfter !== undefined && args.startedBefore !== undefined
