@@ -1,0 +1,73 @@
+{
+  "name": "@convex-dev/effect-workflows",
+  "version": "0.0.1",
+  "description": "Effect-native Convex workflow engine with durable observability",
+  "keywords": [
+    "convex",
+    "effect",
+    "workflow",
+    "durable-execution",
+    "observability"
+  ],
+  "homepage": "https://github.com/get-convex/effect-workflows",
+  "repository": "github:get-convex/effect-workflows",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "run-p -r 'dev:*'",
+    "dev:backend": "convex dev --typecheck-components",
+    "dev:example": "cd example/convex && convex dev --typecheck-components",
+    "dev:build": "chokidar 'tsconfig*.json' 'src/**/*.ts' -i '**/*.test.ts' -c 'npm run build:codegen' --initial",
+    "predev": "path-exists .env.local dist || (npm run build && convex dev --once)",
+    "build": "tsc --project ./tsconfig.build.json",
+    "build:codegen": "convex codegen --component-dir ./src/component && npm run build",
+    "build:clean": "rm -rf dist *.tsbuildinfo && npm run build:codegen",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "preversion": "npm ci && npm run build:clean && npm run test && npm run typecheck"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./test": "./src/test.ts",
+    "./_generated/component.js": {
+      "types": "./dist/component/_generated/component.d.ts"
+    },
+    "./convex.config": {
+      "types": "./dist/component/convex.config.d.ts",
+      "default": "./dist/component/convex.config.js"
+    },
+    "./convex.config.js": {
+      "types": "./dist/component/convex.config.d.ts",
+      "default": "./dist/component/convex.config.js"
+    }
+  },
+  "peerDependencies": {
+    "@convex-dev/workpool": "^0.4.0",
+    "@effect/workflow": "^0.16.0",
+    "convex": "^1.32.0",
+    "effect": "^3.19.0"
+  },
+  "devDependencies": {
+    "@convex-dev/workpool": "0.4.0",
+    "@types/node": "^24.10.0",
+    "chokidar-cli": "3.0.0",
+    "convex": "1.32.0",
+    "convex-helpers": "0.1.114",
+    "convex-test": "0.0.41",
+    "npm-run-all2": "8.0.4",
+    "path-exists-cli": "2.0.0",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18"
+  },
+  "types": "./dist/client/index.d.ts",
+  "module": "./dist/client/index.js"
+}
