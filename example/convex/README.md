@@ -1,9 +1,10 @@
 # Example host app for `convexfectflows`
 
-This folder is a minimal Convex app that mounts the standalone component.
+This folder contains the full host-app example (including test helpers).
 
-For local repo testing, `convex.config.ts` imports `../../src/component/convex.config.js`
-instead of a published package name.
+For **real Convex deploy/dev pushes**, use `example/convex-deploy/` (configured in
+repo-root `convex.json`) because Convex can't analyze Vite-only test helpers like
+`import.meta.glob` in `setup.ts`.
 
 ## What it demonstrates
 
@@ -14,58 +15,35 @@ instead of a published package name.
 - Defining a one-tick workflow runner
 - Starting and querying workflow executions
 
-## Run locally
-
-From repo root:
-
-```bash
-npm run build
-cd example/convex
-npx convex dev
-```
-
-Then in another shell:
-
-```bash
-npx convex run orderWorkflow:startOrder '{"orderId":"ord_123"}'
-```
-
-You can inspect state via:
-
-```bash
-npx convex run orderWorkflow:getOrderExecution '{"executionId":"<id>"}'
-npx convex run orderWorkflow:listOrderExecutions '{}'
-```
-
-## Live validation checklist (recommended)
-
-Because `convex-test` cannot reliably execute nested `workpool/lib` in this
-repo layout, run host-app validation manually against a real deployment.
-
-### 1) One-time setup
+## Run against a real deployment
 
 From repo root:
 
 ```bash
 npm install
 npm run build
+npx convex dev --configure existing --typecheck-components
 ```
 
-In the host app folder, configure a deployment (first run is interactive):
+Choose your project/deployment in the prompt and let it sync.
+
+Then (still from repo root):
 
 ```bash
-cd example/convex
-npx convex dev
+npx convex run orderWorkflow:startOrder '{"orderId":"ord_123"}'
+npx convex run orderWorkflow:getOrderExecution '{"executionId":"<id>"}'
+npx convex run orderWorkflow:listOrderExecutions '{"limit":10}'
 ```
 
-Keep this process running.
-
-### 2) Start + observe one workflow execution
-
-In a second shell:
+Deploy to prod:
 
 ```bash
-cd example/convex
+npx convex deploy --typecheck-components -y
+```
+
+## Live validation checklist (recommended)
+
+```bash
 ORDER_ID="ord_$(date +%s)"
 EXEC_ID=$(npx convex run orderWorkflow:startOrder "{\"orderId\":\"$ORDER_ID\"}" | tr -d '"')
 echo "executionId=$EXEC_ID"
@@ -74,7 +52,6 @@ echo "executionId=$EXEC_ID"
 Poll for terminal status:
 
 ```bash
-cd example/convex
 for i in {1..20}; do
   DETAIL=$(npx convex run orderWorkflow:getOrderExecution "{\"executionId\":\"$EXEC_ID\"}")
   STATUS=$(echo "$DETAIL" | jq -r '.execution.status')
@@ -94,35 +71,3 @@ Expected success checks:
 - `.execution.resultPreview.status == "processed:<orderId>"`
 - `.steps` contains completed activity steps
 - `.spans` is non-empty
-
-### 3) Idempotency check
-
-```bash
-cd example/convex
-FIRST=$(npx convex run orderWorkflow:startOrder '{"orderId":"ord_same"}' | tr -d '"')
-SECOND=$(npx convex run orderWorkflow:startOrder '{"orderId":"ord_same"}' | tr -d '"')
-printf "first=%s\nsecond=%s\n" "$FIRST" "$SECOND"
-```
-
-Expected: `FIRST == SECOND`.
-
-### 4) List query sanity
-
-```bash
-cd example/convex
-npx convex run orderWorkflow:listOrderExecutions '{"limit":10}' | jq
-```
-
-Expected: page entries include `workflowName: "processOrder"` and your recent `executionId`.
-
-### 5) Replace temporary component codegen stubs when deployment is configured
-
-From repo root:
-
-```bash
-npx convex codegen --component-dir ./src/component
-npm run build
-npm run typecheck
-npm test
-```
-

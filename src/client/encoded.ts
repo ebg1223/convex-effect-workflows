@@ -345,7 +345,6 @@ export function makeConvexEncoded(
       const signature = {
         kind: "activity" as const,
         opName: activity.name,
-        attempt,
       };
 
       const replayed = replay.steps[replay.cursor];

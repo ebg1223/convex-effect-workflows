@@ -66,14 +66,14 @@ const runner = defineWorkflowRunner(
       if (!ok) return yield* Effect.fail("invalid");
       return { status: "processed" };
     }),
-  { activityWorker },
+  { activityWorker: "myModule:activityWorker" },
 );
 
 export const startOrder = mutation({
   args: { orderId: v.string() },
   handler: async (ctx, args) => {
     const engine = new ConvexWorkflowEngine(components.effectWorkflows);
-    const runnerHandle = await functionHandleForRunner(runner);
+    const runnerHandle = await functionHandleForRunner("myModule:runner");
     return await engine.start(ctx, {
       workflowName: ProcessOrder.name,
       executionId: await Effect.runPromise(ProcessOrder.executionId({ orderId: args.orderId })),
@@ -87,6 +87,9 @@ export const startOrder = mutation({
 ## Example host app
 
 A host app scaffold lives at `example/convex/`.
+
+For real `convex dev` / `convex deploy` from this repo, use
+`example/convex-deploy/` (wired via repo-root `convex.json`).
 
 This is the deployment model for standalone components: the host app mounts
 `convexfectflows/convex.config` when published, or `../../src/component/convex.config.js`

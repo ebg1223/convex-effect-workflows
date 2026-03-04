@@ -66,7 +66,7 @@ export const orderRunner = defineWorkflowRunner(
   ProcessOrder,
   executeOrder,
   {
-    activityWorker,
+    activityWorker: "orderWorkflow:activityWorker",
   },
 );
 
@@ -79,7 +79,7 @@ export const startOrder = mutation({
     const executionId = await Effect.runPromise(
       ProcessOrder.executionId({ orderId: args.orderId }),
     );
-    const runnerHandle = await functionHandleForRunner(orderRunner);
+    const runnerHandle = await functionHandleForRunner("orderWorkflow:orderRunner");
 
     const engine = new ConvexWorkflowEngine(components.effectWorkflows);
     return await engine.start(ctx, {

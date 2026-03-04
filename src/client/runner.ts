@@ -6,9 +6,14 @@ import {
   WorkflowEngine,
   type WorkflowInstance,
 } from "@effect/workflow/WorkflowEngine";
-import { createFunctionHandle, internalMutationGeneric, type FunctionReference } from "convex/server";
+import {
+  createFunctionHandle,
+  internalMutationGeneric,
+  makeFunctionReference,
+  type FunctionReference,
+} from "convex/server";
 import { v } from "convex/values";
-import { Workpool, type WorkpoolOptions } from "@convex-dev/workpool";
+import type { WorkpoolOptions } from "@convex-dev/workpool";
 import type { ComponentApi } from "../component/_generated/component.js";
 import { provideConvexCtx } from "./runtime.js";
 import type { ConvexWorkflowCtx } from "./ConvexCtx.js";
@@ -19,8 +24,10 @@ import {
 } from "./encoded.js";
 import { registerWorkflow } from "./registry.js";
 import type { RunnerArgs, RunnerHandle } from "./ConvexWorkflowEngine.js";
-import type { ActivityWorkerReference } from "./activityWorker.js";
-import { scheduleRunnerFanIn } from "./boundaries.js";
+import {
+  enqueueActivity,
+  scheduleRunnerFanIn,
+} from "./boundaries.js";
 
 export type RunnerMutationArgs = RunnerArgs;
 
@@ -32,16 +39,36 @@ type ActionReference =
   | FunctionReference<"action", "public">
   | FunctionReference<"action", "internal">;
 
+export type RunnerReference = MutationReference | string;
+
 function asMutationReference(reference: unknown): MutationReference {
   return reference as MutationReference;
 }
 
-function asActionReference(reference: ActivityWorkerReference): ActionReference {
-  return reference as unknown as ActionReference;
+function asRunnerMutationReference(reference: RunnerReference): MutationReference {
+  if (typeof reference === "string") {
+    return makeFunctionReference<"mutation", RunnerMutationArgs, void>(reference);
+  }
+  return reference;
+}
+
+export type ActivityWorkerTarget = ActionReference | string;
+
+async function activityWorkerHandle(
+  reference: ActivityWorkerTarget,
+): Promise<string> {
+  if (typeof reference === "string") {
+    const fnRef = makeFunctionReference<"action">(reference);
+    return await createFunctionHandle(fnRef);
+  }
+  return await createFunctionHandle(reference);
 }
 
 export type RunnerOptions = {
-  activityWorker: ActivityWorkerReference;
+  // Prefer a module path string like "orderWorkflow:activityWorker".
+  // Registered function objects from internalActionGeneric are not valid
+  // FunctionReferences for createFunctionHandle at runtime.
+  activityWorker: ActivityWorkerTarget;
   workpoolOptions?: WorkpoolOptions;
 };
 
@@ -69,6 +96,8 @@ export function defineWorkflowRunner(
       generation: v.number(),
     },
     handler: async (ctx, args: RunnerMutationArgs) => {
+      const workerHandle = await activityWorkerHandle(options.activityWorker);
+
       const hooks = {
         enqueueRunner: async (
           convexCtx: ConvexWorkflowCtx,
@@ -83,33 +112,17 @@ export function defineWorkflowRunner(
           convexCtx: ConvexWorkflowCtx,
           hookArgs: ActivityEnqueueArgs,
         ) => {
-          const workpool = new Workpool(
-            component.workpool,
-            options.workpoolOptions ?? {},
-          );
-          const workId = await workpool.enqueueAction(
-            convexCtx,
-            asActionReference(options.activityWorker),
-            {
-              workflowName: workflow.name,
-              activityName: hookArgs.activity.name,
-              executionId: hookArgs.executionId,
-              attempt: hookArgs.attempt,
-            },
-            {
-              retry: false,
-              onComplete: asMutationReference(
-                component.onComplete.handleActivityCompletion,
-              ),
-              context: {
-                executionId: hookArgs.executionId,
-                stepNumber: hookArgs.stepNumber,
-                spanId: hookArgs.spanId,
-                generation: hookArgs.generation,
-              },
-            },
-          );
-          return workId;
+          return await enqueueActivity(convexCtx.runMutation, component, {
+            executionId: hookArgs.executionId,
+            generation: hookArgs.generation,
+            workflowName: workflow.name,
+            activityName: hookArgs.activity.name,
+            attempt: hookArgs.attempt,
+            stepNumber: hookArgs.stepNumber,
+            spanId: hookArgs.spanId,
+            activityWorkerHandle: workerHandle,
+            workpoolOptions: options.workpoolOptions,
+          });
         },
       };
 
@@ -146,7 +159,7 @@ export function defineWorkflowRunner(
 }
 
 export async function functionHandleForRunner(
-  runner: MutationReference,
+  runner: RunnerReference,
 ): Promise<RunnerHandle> {
-  return (await createFunctionHandle(runner)) as RunnerHandle;
+  return (await createFunctionHandle(asRunnerMutationReference(runner))) as RunnerHandle;
 }
