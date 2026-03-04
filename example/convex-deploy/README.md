@@ -5,3 +5,36 @@ modules (like `setup.ts` with `import.meta.glob`) so `convex dev` / `convex depl
 can analyze and push functions successfully.
 
 Use from repo root with `convex.json` pointing to this directory.
+
+## Included live scenarios
+
+In addition to `orderWorkflow`, this directory includes `scenarioWorkflow` with
+stress-oriented flows:
+
+- `startRetryThenSuccess` → activity fails first attempt, then succeeds via retry
+- `startForcedFailure` → deterministic failure path
+- `startSleepThenSuccess` → delayed activity path (sleep), then completion
+
+### Manual commands
+
+```bash
+# Retry scenario (expected completed)
+npx convex run scenarioWorkflow:startRetryThenSuccess '{"id":"retry_manual_1"}'
+
+# Forced failure scenario (expected failed)
+npx convex run scenarioWorkflow:startForcedFailure '{"id":"fail_manual_1"}'
+
+# Sleep scenario (expected completed after delay)
+npx convex run scenarioWorkflow:startSleepThenSuccess '{"id":"sleep_manual_1"}'
+
+# Inspect one execution
+npx convex run scenarioWorkflow:getScenarioExecution '{"executionId":"<id>"}'
+```
+
+### Automated live smoke
+
+From repo root:
+
+```bash
+./scripts/smoke-scenarios-convex.fish
+```
