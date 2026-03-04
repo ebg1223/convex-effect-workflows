@@ -98,10 +98,10 @@ for local repo testing.
 ## Development
 
 ```bash
-npm install
-npm run typecheck
-npm run build
-npm test
+bun install
+bun run typecheck
+bun run build
+bun run test
 ```
 
 > `convex codegen --component-dir ./src/component` requires a configured Convex deployment (`CONVEX_DEPLOYMENT`).

@@ -25,12 +25,12 @@ set -l repo_root (cd "$script_dir/.."; pwd)
 cd "$repo_root"; or fail "Unable to cd to repo root: $repo_root"
 
 echo "==> Repo root: $repo_root"
-echo "==> npm run build"
-npm run build; or fail "Build failed"
+echo "==> bun run build"
+bun run build; or fail "Build failed"
 
-echo "==> npx convex dev --once --typecheck-components"
+echo "==> bunx convex dev --once --typecheck-components"
 # This will use existing deployment config; first run may prompt interactively.
-npx convex dev --once --typecheck-components; or fail "Convex push failed"
+bunx convex dev --once --typecheck-components; or fail "Convex push failed"
 
 set -l ORDER_ID
 if test (count $argv) -ge 1
@@ -40,7 +40,7 @@ else
 end
 
 echo "==> Starting workflow: orderId=$ORDER_ID"
-set -l EXEC_ID (npx convex run --push orderWorkflow:startOrder "{\"orderId\":\"$ORDER_ID\"}" | string trim -c '"')
+set -l EXEC_ID (bunx convex run --push orderWorkflow:startOrder "{\"orderId\":\"$ORDER_ID\"}" | string trim -c '"')
 
 if test -z "$EXEC_ID"
     fail "Did not get executionId from startOrder"
@@ -52,7 +52,7 @@ echo "==> Polling execution status"
 set -l TERMINAL 0
 set -l FINAL_STATUS ""
 for i in (seq 1 30)
-    set -l DETAIL (npx convex run orderWorkflow:getOrderExecution "{\"executionId\":\"$EXEC_ID\"}")
+    set -l DETAIL (bunx convex run orderWorkflow:getOrderExecution "{\"executionId\":\"$EXEC_ID\"}")
     set -l STATUS (echo $DETAIL | jq -r '.execution.status // "missing"')
     echo "attempt=$i status=$STATUS"
 
@@ -72,7 +72,7 @@ if test $TERMINAL -ne 1
 end
 
 echo "==> Latest executions"
-npx convex run orderWorkflow:listOrderExecutions '{"limit":10}' | jq
+bunx convex run orderWorkflow:listOrderExecutions '{"limit":10}' | jq
 
 if test "$FINAL_STATUS" != "completed"
     fail "Smoke test reached terminal status '$FINAL_STATUS' (expected 'completed')"

@@ -21,19 +21,19 @@ stress-oriented flows:
 
 ```bash
 # Retry scenario (expected completed)
-npx convex run scenarioWorkflow:startRetryThenSuccess '{"id":"retry_manual_1"}'
+bunx convex run scenarioWorkflow:startRetryThenSuccess '{"id":"retry_manual_1"}'
 
 # Retry-exhaustion scenario (expected failed)
-npx convex run scenarioWorkflow:startRetryExhausted '{"id":"retry_exhaust_manual_1"}'
+bunx convex run scenarioWorkflow:startRetryExhausted '{"id":"retry_exhaust_manual_1"}'
 
 # Forced failure scenario (expected failed)
-npx convex run scenarioWorkflow:startForcedFailure '{"id":"fail_manual_1"}'
+bunx convex run scenarioWorkflow:startForcedFailure '{"id":"fail_manual_1"}'
 
 # Sleep scenario (expected completed after delay)
-npx convex run scenarioWorkflow:startSleepThenSuccess '{"id":"sleep_manual_1"}'
+bunx convex run scenarioWorkflow:startSleepThenSuccess '{"id":"sleep_manual_1"}'
 
 # Inspect one execution
-npx convex run scenarioWorkflow:getScenarioExecution '{"executionId":"<id>"}'
+bunx convex run scenarioWorkflow:getScenarioExecution '{"executionId":"<id>"}'
 ```
 
 ### Automated live smoke

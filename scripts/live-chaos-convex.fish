@@ -29,7 +29,7 @@ end
 function poll_order_terminal --argument-names exec_id expected_status max_attempts sleep_sec
     for i in (seq 1 $max_attempts)
         set -l payload (printf '{"executionId":"%s"}' "$exec_id")
-        set -l detail (npx convex run orderWorkflow:getOrderExecution "$payload")
+        set -l detail (bunx convex run orderWorkflow:getOrderExecution "$payload")
         set -l exec_status (printf '%s\n' "$detail" | jq -r '.execution.status // "missing"')
         echo "  order poll attempt=$i status=$exec_status" 1>&2
 
@@ -51,7 +51,7 @@ end
 function poll_scenario_terminal --argument-names exec_id expected_status max_attempts sleep_sec
     for i in (seq 1 $max_attempts)
         set -l payload (printf '{"executionId":"%s"}' "$exec_id")
-        set -l detail (npx convex run scenarioWorkflow:getScenarioExecution "$payload")
+        set -l detail (bunx convex run scenarioWorkflow:getScenarioExecution "$payload")
         set -l exec_status (printf '%s\n' "$detail" | jq -r '.execution.status // "missing"')
         echo "  scenario poll attempt=$i status=$exec_status" 1>&2
 
@@ -90,8 +90,8 @@ cd "$repo_root"; or fail "Unable to cd to repo root: $repo_root"
 
 if test $SKIP_PUSH -eq 0
     echo "==> Build + push latest code"
-    npm run build; or fail "Build failed"
-    npx convex dev --once --typecheck-components; or fail "Convex push failed"
+    bun run build; or fail "Build failed"
+    bunx convex dev --once --typecheck-components; or fail "Convex push failed"
 else
     echo "==> Skipping build/push (--skip-push)"
 end
@@ -107,7 +107,7 @@ set -l TMPDIR (mktemp -d)
 echo "==> Idempotency storm: orderId=$STORM_ORDER_ID concurrency=$STORM_CONCURRENCY"
 for i in (seq 1 $STORM_CONCURRENCY)
     begin
-        set -l out (npx convex run orderWorkflow:startOrder "$STORM_PAYLOAD" | string trim -c '"')
+        set -l out (bunx convex run orderWorkflow:startOrder "$STORM_PAYLOAD" | string trim -c '"')
         echo $out > "$TMPDIR/$i.txt"
     end &
 end
@@ -141,14 +141,14 @@ set -l SUSPEND_ID "interrupt_suspend_"(date +%s)
 set -l SUSPEND_PAYLOAD (printf '{"id":"%s"}' "$SUSPEND_ID")
 
 echo "==> Start sleep scenario for interrupt-while-suspended: id=$SUSPEND_ID"
-set -l SUSPEND_EXEC_ID (npx convex run scenarioWorkflow:startSleepThenSuccess "$SUSPEND_PAYLOAD" | string trim -c '"')
+set -l SUSPEND_EXEC_ID (bunx convex run scenarioWorkflow:startSleepThenSuccess "$SUSPEND_PAYLOAD" | string trim -c '"')
 test -n "$SUSPEND_EXEC_ID"; or fail "startSleepThenSuccess returned empty executionId"
 
 echo "==> Wait for suspended status: executionId=$SUSPEND_EXEC_ID"
 set -l SAW_SUSPENDED 0
 for i in (seq 1 30)
     set -l payload (printf '{"executionId":"%s"}' "$SUSPEND_EXEC_ID")
-    set -l detail (npx convex run scenarioWorkflow:getScenarioExecution "$payload")
+    set -l detail (bunx convex run scenarioWorkflow:getScenarioExecution "$payload")
     set -l exec_status (printf '%s\n' "$detail" | jq -r '.execution.status // "missing"')
     echo "  suspend poll attempt=$i status=$exec_status"
 
@@ -168,7 +168,7 @@ end
 test $SAW_SUSPENDED -eq 1; or fail "Did not observe suspended state for sleep scenario"
 
 set -l INTERRUPT_PAYLOAD (printf '{"executionId":"%s","reason":"chaos-interrupt"}' "$SUSPEND_EXEC_ID")
-npx convex run scenarioWorkflow:interruptScenarioExecution "$INTERRUPT_PAYLOAD" >/dev/null
+bunx convex run scenarioWorkflow:interruptScenarioExecution "$INTERRUPT_PAYLOAD" >/dev/null
 
 echo "==> Poll interrupted terminal status"
 set -l INTERRUPTED_DETAIL (poll_scenario_terminal "$SUSPEND_EXEC_ID" "interrupted" 30 1)
@@ -181,7 +181,7 @@ set -l EXHAUST_ID "retry_exhaust_"(date +%s)
 set -l EXHAUST_PAYLOAD (printf '{"id":"%s"}' "$EXHAUST_ID")
 
 echo "==> Start retry-exhaustion scenario: id=$EXHAUST_ID"
-set -l EXHAUST_EXEC_ID (npx convex run scenarioWorkflow:startRetryExhausted "$EXHAUST_PAYLOAD" | string trim -c '"')
+set -l EXHAUST_EXEC_ID (bunx convex run scenarioWorkflow:startRetryExhausted "$EXHAUST_PAYLOAD" | string trim -c '"')
 test -n "$EXHAUST_EXEC_ID"; or fail "startRetryExhausted returned empty executionId"
 
 set -l EXHAUST_DETAIL (poll_scenario_terminal "$EXHAUST_EXEC_ID" "failed" 40 1)
@@ -196,20 +196,20 @@ echo "==> Resume-after-terminal checks"
 
 # completed (from storm)
 set -l RESUME_COMPLETED_PAYLOAD (printf '{"executionId":"%s"}' "$STORM_EXEC_ID")
-npx convex run scenarioWorkflow:resumeScenarioExecution "$RESUME_COMPLETED_PAYLOAD" >/dev/null
-set -l AFTER_COMPLETED (npx convex run orderWorkflow:getOrderExecution "$RESUME_COMPLETED_PAYLOAD")
+bunx convex run scenarioWorkflow:resumeScenarioExecution "$RESUME_COMPLETED_PAYLOAD" >/dev/null
+set -l AFTER_COMPLETED (bunx convex run orderWorkflow:getOrderExecution "$RESUME_COMPLETED_PAYLOAD")
 assert_jq "$AFTER_COMPLETED" '.execution.status == "completed"' "Completed execution changed after resume"
 
 # interrupted (from suspend+interrupt)
 set -l RESUME_INTERRUPTED_PAYLOAD (printf '{"executionId":"%s"}' "$SUSPEND_EXEC_ID")
-npx convex run scenarioWorkflow:resumeScenarioExecution "$RESUME_INTERRUPTED_PAYLOAD" >/dev/null
-set -l AFTER_INTERRUPTED (npx convex run scenarioWorkflow:getScenarioExecution "$RESUME_INTERRUPTED_PAYLOAD")
+bunx convex run scenarioWorkflow:resumeScenarioExecution "$RESUME_INTERRUPTED_PAYLOAD" >/dev/null
+set -l AFTER_INTERRUPTED (bunx convex run scenarioWorkflow:getScenarioExecution "$RESUME_INTERRUPTED_PAYLOAD")
 assert_jq "$AFTER_INTERRUPTED" '.execution.status == "interrupted"' "Interrupted execution changed after resume"
 
 # failed (from retry exhaustion)
 set -l RESUME_FAILED_PAYLOAD (printf '{"executionId":"%s"}' "$EXHAUST_EXEC_ID")
-npx convex run scenarioWorkflow:resumeScenarioExecution "$RESUME_FAILED_PAYLOAD" >/dev/null
-set -l AFTER_FAILED (npx convex run scenarioWorkflow:getScenarioExecution "$RESUME_FAILED_PAYLOAD")
+bunx convex run scenarioWorkflow:resumeScenarioExecution "$RESUME_FAILED_PAYLOAD" >/dev/null
+set -l AFTER_FAILED (bunx convex run scenarioWorkflow:getScenarioExecution "$RESUME_FAILED_PAYLOAD")
 assert_jq "$AFTER_FAILED" '.execution.status == "failed"' "Failed execution changed after resume"
 
 echo "✅ Live chaos suite passed"

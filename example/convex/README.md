@@ -20,9 +20,9 @@ repo-root `convex.json`) because Convex can't analyze Vite-only test helpers lik
 From repo root:
 
 ```bash
-npm install
-npm run build
-npx convex dev --configure existing --typecheck-components
+bun install
+bun run build
+bunx convex dev --configure existing --typecheck-components
 ```
 
 Choose your project/deployment in the prompt and let it sync.
@@ -30,22 +30,22 @@ Choose your project/deployment in the prompt and let it sync.
 Then (still from repo root):
 
 ```bash
-npx convex run orderWorkflow:startOrder '{"orderId":"ord_123"}'
-npx convex run orderWorkflow:getOrderExecution '{"executionId":"<id>"}'
-npx convex run orderWorkflow:listOrderExecutions '{"limit":10}'
+bunx convex run orderWorkflow:startOrder '{"orderId":"ord_123"}'
+bunx convex run orderWorkflow:getOrderExecution '{"executionId":"<id>"}'
+bunx convex run orderWorkflow:listOrderExecutions '{"limit":10}'
 ```
 
 Deploy to prod:
 
 ```bash
-npx convex deploy --typecheck-components -y
+bunx convex deploy --typecheck-components -y
 ```
 
 ## Live validation checklist (recommended)
 
 ```bash
 ORDER_ID="ord_$(date +%s)"
-EXEC_ID=$(npx convex run orderWorkflow:startOrder "{\"orderId\":\"$ORDER_ID\"}" | tr -d '"')
+EXEC_ID=$(bunx convex run orderWorkflow:startOrder "{\"orderId\":\"$ORDER_ID\"}" | tr -d '"')
 echo "executionId=$EXEC_ID"
 ```
 
@@ -53,7 +53,7 @@ Poll for terminal status:
 
 ```bash
 for i in {1..20}; do
-  DETAIL=$(npx convex run orderWorkflow:getOrderExecution "{\"executionId\":\"$EXEC_ID\"}")
+  DETAIL=$(bunx convex run orderWorkflow:getOrderExecution "{\"executionId\":\"$EXEC_ID\"}")
   STATUS=$(echo "$DETAIL" | jq -r '.execution.status')
   echo "attempt=$i status=$STATUS"
   if [ "$STATUS" = "completed" ] || [ "$STATUS" = "failed" ] || [ "$STATUS" = "interrupted" ]; then

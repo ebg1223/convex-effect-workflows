@@ -35,9 +35,9 @@ function run_convex --argument-names scope func payload
     for attempt in (seq 1 $max_attempts)
         set -l out ""
         if test "$scope" = "component"
-            set out (npx convex run --component effectWorkflows $func "$payload" 2>&1)
+            set out (bunx convex run --component effectWorkflows $func "$payload" 2>&1)
         else
-            set out (npx convex run $func "$payload" 2>&1)
+            set out (bunx convex run $func "$payload" 2>&1)
         end
         set -l rc $status
 
@@ -174,8 +174,8 @@ set -g FAILED_CASES
 echo "==> Repo root: $repo_root"
 if test $SKIP_PUSH -eq 0
     echo "==> Build + push latest code"
-    npm run build; or hard_fail "Build failed"
-    npx convex dev --once --typecheck-components; or hard_fail "Convex push failed"
+    bun run build; or hard_fail "Build failed"
+    bunx convex dev --once --typecheck-components; or hard_fail "Convex push failed"
 else
     echo "==> Skipping build/push (--skip-push)"
 end

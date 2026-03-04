@@ -29,7 +29,7 @@ function poll_execution --argument-names exec_id expected_status max_attempts sl
     set -l saw_suspended 0
     for i in (seq 1 $max_attempts)
         set -l payload (printf '{"executionId":"%s"}' "$exec_id")
-        set -l detail (npx convex run scenarioWorkflow:getScenarioExecution "$payload")
+        set -l detail (bunx convex run scenarioWorkflow:getScenarioExecution "$payload")
         set -l exec_status (printf '%s\n' "$detail" | jq -r '.execution.status // "missing"')
         echo "  poll attempt=$i status=$exec_status" 1>&2
 
@@ -72,8 +72,8 @@ cd "$repo_root"; or fail "Unable to cd to repo root: $repo_root"
 
 if test $SKIP_PUSH -eq 0
     echo "==> Build + push latest code"
-    npm run build; or fail "Build failed"
-    npx convex dev --once --typecheck-components; or fail "Convex push failed"
+    bun run build; or fail "Build failed"
+    bunx convex dev --once --typecheck-components; or fail "Convex push failed"
 else
     echo "==> Skipping build/push (--skip-push)"
 end
@@ -85,7 +85,7 @@ set -l RETRY_ID "retry_"(date +%s)
 set -l RETRY_PAYLOAD (printf '{"id":"%s"}' "$RETRY_ID")
 
 echo "==> Start retry-then-success scenario: id=$RETRY_ID"
-set -l RETRY_EXEC_ID (npx convex run --push scenarioWorkflow:startRetryThenSuccess "$RETRY_PAYLOAD" | string trim -c '"')
+set -l RETRY_EXEC_ID (bunx convex run --push scenarioWorkflow:startRetryThenSuccess "$RETRY_PAYLOAD" | string trim -c '"')
 test -n "$RETRY_EXEC_ID"; or fail "startRetryThenSuccess returned empty executionId"
 
 echo "==> Poll retry execution: $RETRY_EXEC_ID"
@@ -101,7 +101,7 @@ set -l FAIL_ID "fail_"(date +%s)
 set -l FAIL_PAYLOAD (printf '{"id":"%s"}' "$FAIL_ID")
 
 echo "==> Start forced-failure scenario: id=$FAIL_ID"
-set -l FAIL_EXEC_ID (npx convex run scenarioWorkflow:startForcedFailure "$FAIL_PAYLOAD" | string trim -c '"')
+set -l FAIL_EXEC_ID (bunx convex run scenarioWorkflow:startForcedFailure "$FAIL_PAYLOAD" | string trim -c '"')
 test -n "$FAIL_EXEC_ID"; or fail "startForcedFailure returned empty executionId"
 
 echo "==> Poll failure execution: $FAIL_EXEC_ID"
@@ -117,7 +117,7 @@ set -l SLEEP_MS 2500
 set -l SLEEP_PAYLOAD (printf '{"id":"%s"}' "$SLEEP_ID")
 
 echo "==> Start sleep scenario: id=$SLEEP_ID"
-set -l SLEEP_EXEC_ID (npx convex run scenarioWorkflow:startSleepThenSuccess "$SLEEP_PAYLOAD" | string trim -c '"')
+set -l SLEEP_EXEC_ID (bunx convex run scenarioWorkflow:startSleepThenSuccess "$SLEEP_PAYLOAD" | string trim -c '"')
 test -n "$SLEEP_EXEC_ID"; or fail "startSleepThenSuccess returned empty executionId"
 
 echo "==> Poll sleep execution: $SLEEP_EXEC_ID"
@@ -125,7 +125,7 @@ set -l SAW_SUSPENDED 0
 set -l SLEEP_DETAIL ""
 for i in (seq 1 50)
     set -l payload (printf '{"executionId":"%s"}' "$SLEEP_EXEC_ID")
-    set -l detail (npx convex run scenarioWorkflow:getScenarioExecution "$payload")
+    set -l detail (bunx convex run scenarioWorkflow:getScenarioExecution "$payload")
     set -l exec_status (printf '%s\n' "$detail" | jq -r '.execution.status // "missing"')
     echo "  poll attempt=$i status=$exec_status"
 
@@ -154,13 +154,13 @@ assert_jq "$SLEEP_DETAIL" ".execution.resultPreview.sleptMs == $SLEEP_MS" "Sleep
 # List queries for scenario workflows
 # -----------------------------------------------------------------------------
 echo "==> Scenario list query sanity"
-set -l RETRY_LIST (npx convex run scenarioWorkflow:listRetryThenSuccessExecutions '{"limit":5}')
+set -l RETRY_LIST (bunx convex run scenarioWorkflow:listRetryThenSuccessExecutions '{"limit":5}')
 assert_jq "$RETRY_LIST" '.page | length >= 1' "Retry list should return at least one execution"
 
-set -l SLEEP_LIST (npx convex run scenarioWorkflow:listSleepThenSuccessExecutions '{"limit":5}')
+set -l SLEEP_LIST (bunx convex run scenarioWorkflow:listSleepThenSuccessExecutions '{"limit":5}')
 assert_jq "$SLEEP_LIST" '.page | length >= 1' "Sleep list should return at least one execution"
 
-set -l FAIL_LIST (npx convex run scenarioWorkflow:listForcedFailureExecutions '{"limit":5}')
+set -l FAIL_LIST (bunx convex run scenarioWorkflow:listForcedFailureExecutions '{"limit":5}')
 assert_jq "$FAIL_LIST" '.page | length >= 1' "Failure list should return at least one execution"
 
 echo "✅ Scenario smoke suite passed"
