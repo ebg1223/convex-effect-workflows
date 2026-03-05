@@ -9,8 +9,8 @@
     "durable-execution",
     "observability"
   ],
-  "homepage": "https://github.com/get-convex/effect-workflows",
-  "repository": "github:get-convex/effect-workflows",
+  "homepage": "https://github.com/ebg1223/convex-effect-workflows",
+  "repository": "github:ebg1223/convex-effect-workflows",
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "bun@1.3.10",
